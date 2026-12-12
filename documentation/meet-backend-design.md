@@ -142,16 +142,23 @@
 
 - 위반은 `422 validation_failed` 또는 새 코드 `edit_not_allowed`(권장)와 `errors[].field`. 정책 위반과 형식 오류를 프론트가 구분해야 하므로 코드 분리를 권장한다.
 - `expires_at`은 수정 때마다 재계산한다 (마지막 날짜 추가 시 연장).
+- **오류 구분(PRD v1.4 §8.8 요구)**: `422 edit_not_allowed` 하나에 `reason`(enum) 필드를 추가해 사유를 구분한다: `date_has_responses`(응답 있는 날짜/요일 삭제), `time_range_shrink`, `mode_locked`, `confirmed_locked`(확정 상태에서 이름·마감 외 수정), `date_limit_exceeded`(31일), `deadline_out_of_range`. 프론트가 §10.2 "수정 잠김" 문구를 `reason`으로 고른다. 응답 본문에 최신 `Meet`(최신 `lockedDates`)을 같이 실어 재조회 없이 다시 그리게 한다.
+- **화면을 연 사이 새 응답이 들어온 경우**: 별도 토큰 없이 **규칙 기반**으로 거절한다 — 모임 행 락 안에서 현재 상태로 규칙을 재검증하므로 방금 들어온 응답이 있는 날짜를 지우려는 요청은 `date_has_responses`로 거절된다. 다른 항목만 바꾸는 요청까지 일괄 거절할 필요는 없다. 더 엄격하게 하려면 `If-Match`(모임 ETag) 불일치 시 412를 추가할 수 있으나 정상 수정까지 막으므로 권장하지 않는다 (사용자·기획 결정 항목).
+- **마감 상태 전이**: `closed`는 저장 상태가 아니라 `deadline < now`이고 미확정일 때 읽기 시점에 계산한다. 마감을 미래로 바꾸거나 `null`로 해제하면 별도 전이 없이 즉시 `open`이 되어 다시 응답을 받는다 (PRD v1.4 §8.8). 확정 상태는 마감과 무관하게 `confirmed`가 우선. 마감 값 범위는 R-01-8(지금+1시간 ~ 마지막 후보 날짜 23:30, 요일 모드 4주)로 검증한다. ETag에 계산된 `status`가 들어가므로 §1.7과 일관된다.
 - 수정과 응답 PUT의 경합(응답이 막 칠한 날짜를 총무가 삭제)은 §1.4의 모임 행 락으로 직렬화한다. 락 안에서 규칙을 다시 검증한다.
 - 새로 생긴 칸은 기존 응답자에게 "응답 안 함"(불가)이다. 절대 키 저장(§1.2)이라 별도 마이그레이션이 필요 없다.
 
 **Q-31 `lockedDates` (확인: `lomeone-design/QUESTIONS.md` Q-31)**: 총무에게 날짜별 응답 유무를 알려줘야 한다.
 
 - `Meet`에 `lockedDates: date[]`(날짜/날짜만 모드)와 `lockedWeekdays: Weekday[]`(요일 모드)를 추가한다. Q-31은 날짜만 언급하지만 요일 모드도 "추가만" 규칙이라 같은 필요가 있다 (R-01-9).
-- 정의: 그 날에 **`yes` 또는 `maybe` 칸이 1개 이상 있는 응답이 존재**. 빈 응답("가능한 시간이 없어요")만 낸 사람은 그 날짜를 잠그지 않는다는 해석이 Q-31의 "칠한 칸이 있나"와 일치한다. 이 해석이 맞는지 기획 확인 필요 (§6).
-- `viewer: admin`일 때만 채운다(참가자에게는 불필요). 이미 공개된 응답 목록에서 파생 가능한 정보라 새 노출은 아니다 (확인: R-04-7 이름·가능 시간 공개).
+- 정의 (PRD v1.4 §8.8로 확정, 확인: `origin/docs/prd-v1-4`): 날짜+시간 모드는 그 날짜에 칠한 칸이 1개 이상인 응답이 있는 날짜, 날짜만 모드는 돼요·애매를 고른 응답자가 1명 이상인 날짜. 0칸 응답만 있는 날짜는 잠그지 않는다.
+- **노출 범위 권장: 총무 전용으로 제한하지 않고 모든 viewer에게 내려준다.** (PRD v1.4 §8.8은 "총무 키가 유효할 때만"을 제안했고 openapi는 "총무 전용 필드 없음" 원칙이라 충돌 — 판단 결과.)
+  - 보안: 잠금 정보는 공개 응답 목록(R-04-7: 이름·가능 시간 공개)에서 누구나 계산할 수 있는 파생값이라 숨겨 얻는 보호가 없다 (확인: PRD R-04-7, openapi `GET responses` 무인증).
+  - 구현: 전용 분기가 없으면 본문이 viewer 외에는 동일해 ETag·캐시·테스트가 단순하다. 키 검증 결과에 따라 필드 유무가 갈리는 코드 경로가 사라진다. 계산 비용은 200 응답일 때만 응답 100행 이하를 훑는 정도다 (304 경로는 영향 없음).
+  - 따라서 openapi의 "총무 전용 필드 없음" 원칙을 유지하며, 필드 이름은 `lockedDates`/`lockedWeekdays`를 제안한다 (이름은 협의).
+  - 서버 판정이 정본이다. 프론트가 응답 목록으로 직접 계산할 수도 있으나, 수정 API의 서버 검증은 항상 현재 상태 기준으로 다시 한다.
 - 계산은 앱에서 응답 100행 이하를 훑는다 (§4.3 저장 방식에서 SQL 없이 가능).
-- ETag(§1.7)에 `response_rev`가 영향을 주므로 `lockedDates`가 있는 `GET /meets/{id}`의 ETag는 `response_rev`도 포함해야 한다 (총무 viewer에 한함).
+- ETag(§1.7)에 `response_rev`가 영향을 주므로 `lockedDates`가 있는 `GET /meets/{id}`의 ETag는 `response_rev`도 포함해야 한다 (모든 viewer). 응답이 들어올 때마다 모임 ETag도 바뀌지만 응답 목록 ETag도 같이 바뀌므로 추가 비용은 없다.
 
 ### 1.10 기타 모호함 (C-5, C-15, C-16, C-17)
 
@@ -183,8 +190,8 @@
 
 프론트(OpenAPI v0.2 요청):
 1. `Meet.layoutRev` 추가, `PutResponseRequest`·`Confirmation` PUT에 `layoutRev` 필수, `409 layout_changed` 코드 추가 (§1.2).
-2. `PATCH /meets/{meetId}` 추가 + `edit_not_allowed` 코드 (§1.9).
-3. `Meet.lockedDates[]`, `Meet.lockedWeekdays[]` 추가(총무 viewer에서만 채움) (Q-31).
+2. `PATCH /meets/{meetId}` 추가 + `422 edit_not_allowed`에 `reason` enum(`date_has_responses` 등, §1.9) + 오류 본문에 최신 `Meet` 포함. 마감 해제/연장으로 `closed→open` 복귀는 별도 API 없이 PATCH로.
+3. `Meet.lockedDates[]`, `Meet.lockedWeekdays[]` 추가 (Q-31, PRD v1.4 §8.8). **모든 viewer에게 내려줌**(총무 전용 아님, §1.9 근거).
 4. `Problem.code`에 `meet_full`(409), `layout_changed`(409), `edit_not_allowed`(422) 추가. 모든 `{meetId}` 경로에 404, 본문 오류 400 추가.
 5. `responderToken` 보안 스킴에 pattern 명시. 슬롯 배열 검증 규칙·확정 셀 허용 조합표·`PUT` 200/201 둘 다 성공 취급·삭제 재시도 410 `deleted` 성공 취급을 설명에 명문화.
 6. `MeetSummary` 설명을 스키마에 맞게 수정, `version` 정의 변경. `ResponseList` 정렬 명시.
@@ -193,7 +200,7 @@
 기획(확인 요청):
 1. 요일 + 종일 조합 가능 여부, `Mode` 분리 필요성 (C-5).
 2. 같은 응답자의 개명 허용 여부 (§1.4).
-3. 빈 응답이 날짜를 잠그는지 (`lockedDates` 정의, §1.9).
+3. ~~빈 응답이 날짜를 잠그는지~~ → v1.4에서 확정(잠그지 않음). 새 확인 사항: 화면을 연 사이 응답이 들어온 경우 "규칙 기반 거절"로 충분한지 (§1.9).
 4. 응답 0명 모임 확정 허용 여부, 확정 상태에서 총무의 응답 삭제 허용 여부 (§1.5).
 5. 과거 날짜 허용, 90일 기산 기준(확정일 문구 정리), `source` 필드 저장의 SC-09 적합성.
 
@@ -380,6 +387,6 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 | U-7 | CORS 허용 오리진(프로덕션·Vercel 프리뷰), API 기본 경로/도메인(`/v1`, 서버 URL — 계약의 `api.example.invalid` 교체) | 설정 주입 | |
 | U-8 | 만료 배치 실행 주체: 앱 `@Scheduled` + `SKIP LOCKED` / 분산 락(ShedLock) / 외부 스케줄러 | 앱 `@Scheduled` + `SKIP LOCKED` | |
 | U-9 | 새 의존성 허용: Testcontainers(MySQL), (선택) Bucket4j, ShedLock | Testcontainers만 | |
-| U-10 | 기획·프론트 확인 요청(§1.12)에 대한 답: 요일+종일, 개명 허용, 빈 응답의 잠금 여부, 0명 확정, 과거 날짜, 90일 기산 기준 | — | 사용자가 기획에 전달하거나 직접 답 |
+| U-10 | 기획·프론트 확인 요청(§1.12)에 대한 답: 요일+종일, 개명 허용, 0명 확정, 과거 날짜, 90일 기산 기준 | — | 사용자가 기획에 전달하거나 직접 답 |
 | U-11 | `POST /meets` 멱등 키(`Idempotency-Key`) 도입 여부 | P2로 미룸 | 총무 키 유실 방지 |
 | U-12 | 이 문서의 위치와 이후 PRD 성격 문서의 위치(`documentation/` vs 루트 `MEET.md`) | `documentation/` 유지 | 기존 관례 없음 |

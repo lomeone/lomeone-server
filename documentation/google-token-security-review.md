@@ -12,7 +12,7 @@
 ## 1. 결론
 
 1. **현재 서버 상태에서 구글 refresh token을 서버에 저장하는 것은 비권장이다.** 인증·인가 계층이 없고(§4), 토큰을 암호화해 저장·복호화하는 구조(KMS 키, 접근 권한 분리, 로그 위생)가 코드에 없다. 선행 보강 없이 저장하면 DB 한 번의 유출이 사용자의 구글 캘린더 접근권 유출로 이어진다.
-2. **선행 보강을 마친 뒤에는 "조건부로 가능"** 하다. 봉투 암호화(KMS) + 로그 위생 + 연동 해제 시 구글 revoke + 최소 scope를 지키면 업계에서 통용되는 수준이다. 단 이것은 일반 원칙에 대한 판단이며, 이 서버의 AWS 계정·IAM·백업 구성은 읽지 못했다 (미확인).
+2. **선행 보강을 마친 뒤에는 "조건부로 가능"** 하다. 봉투 암호화(KMS) + 로그 위생 + 연동 해제 시 구글 revoke + 최소 scope를 지키면 일반적으로 수용되는 수준이라고 본다 (추정, 외부 기준 대조는 하지 않음). 단 이것은 일반 원칙에 대한 판단이며, 이 서버의 AWS 계정·IAM·백업 구성은 읽지 못했다 (미확인).
 3. **그러나 이번 두 목적에는 서버 저장이 필요 없다.** (a)는 사용자가 있는 자리에서 하는 일이고 (b)도 칠하기 화면을 연 사용자가 있는 때에만 필요하다. 오프라인(사용자 부재 중 백그라운드) 접근이 요구되지 않으므로 refresh token의 이점이 없다. **권장안은 O1: 서버는 구글 토큰을 저장도 중계도 하지 않고, 브라우저가 단기 access token으로 freebusy를 직접 호출한다. (a)는 OAuth 없이 "구글 캘린더에 추가" 링크/ICS로 해결한다.** (§6)
 4. 확인하지 못한 것: 이 서버가 인터넷에 공개돼 있는지(U-2), 구글 scope의 민감/제한 분류(§3.4), 앞단 구성, IAM 권한, 백업 보관 기간.
 
@@ -28,7 +28,7 @@
 | **O2** | 인가 코드 흐름으로 코드를 받아 교환하고 **refresh token을 암호화해 DB에 저장**, 필요할 때 access token 발급·API 호출 | 서버 DB(암호문) + 서버 메모리 |
 | **O3** | 브라우저가 받은 access token을 **요청마다 서버로 전달**하면 서버가 구글을 호출하고 결과만 반환. 저장 없음 | 요청 중 서버 메모리, 헤더 |
 
-근거: GIS 토큰 모델은 브라우저 전용 앱을 위한 것이며 서버에 사용자별 refresh token을 보관하지 않아도 된다. 대신 access token이 만료되면 사용자 제스처로 다시 요청해야 하고 refresh token이 발급되지 않는다. 인가 코드 모델은 백엔드가 일회용 코드를 토큰으로 교환하며, 오프라인 접근과 장기 refresh token을 지원한다. 구글은 서버가 있는 앱에는 인가 코드 모델을 권장한다 (출처 §9의 [1][2]). 즉 O1은 구글의 "최고 보안 권장"이 아니라 "서버 저장을 피하는 대신 UX를 양보하는 선택"이다.
+근거: GIS 토큰 모델은 브라우저 전용 앱을 위한 것이며 서버에 사용자별 refresh token을 보관하지 않아도 된다. 대신 access token이 만료되면 사용자 제스처로 다시 요청해야 하고 refresh token이 발급되지 않는다. 인가 코드 모델은 백엔드가 일회용 코드를 토큰으로 교환하며, 오프라인 접근과 장기 refresh token을 지원한다. 구글은 서버가 있는 앱에는 인가 코드 모델을 권장한다고 한다 (검색 요약 기준, 출처 §9의 [1][2]). 즉 O1은 구글의 "최고 보안 권장"이 아니라 "서버 저장을 피하는 대신 UX를 양보하는 선택"이다.
 
 ### 2.2 UX
 
@@ -48,7 +48,7 @@ meet의 사용 패턴은 "링크를 열어 몇 분 안에 응답"이다(PRD 기�
 | DB 유출 | 영향 없음 | **핵심 위험.** refresh token은 장기·오프라인 자격이다. 암호문+KMS면 DB만으론 복호 불가, DB와 KMS 권한이 함께 뚫리면 전부 노출 | 영향 없음 |
 | 로그·APM 유출 | 서버 로그에 토큰 없음. 브라우저→구글 직접이므로 서버 로그에 안 남음 | 복호화 후 구글 호출 시 로깅·예외 메시지·덤프에 토큰이 섞일 위험. 헤더 캡처 설정 점검 필요 | **헤더에 access token이 실려 서버 로그/트레이스/프록시 로그에 남을 위험.** 수명이 짧아 피해는 제한적이나 노출면은 O1보다 큼 |
 | 서버 침해(RCE 등) | 토큰 없음 | 메모리·KMS 호출 권한으로 모든 사용자 토큰 복호 가능. 한 번에 대량 | 침해 시점의 요청 토큰만 |
-| XSS (브라우저) | **주 위험.** 메모리 토큰은 해당 탭 수명 동안 탈취 가능. 완화: 짧은 수명, 최소 scope(freebusy는 읽기 전용·일정 내용 불포함), CSP, 토큰을 localStorage에 쓰지 않음 | refresh token은 브라우저에 없음 (XSS 피해가 작음) | O1과 같음 |
+| XSS (브라우저) | **주 위험.** 메모리 토큰은 해당 탭 수명 동안 탈취 가능. 완화: 짧은 수명, 최소 scope(freebusy는 읽기 전용·일정 내용 불포함), CSP, 토큰을 localStorage에 쓰지 않음 | refresh token 평문은 브라우저에 없어 직접 탈취는 불가. 단 O2는 회원 세션을 전제하므로 XSS가 세션으로 서버 API를 호출해 서버가 대신 구글을 부르게 하는 **세션 라이딩**은 가능하고, 세션이 살아 있는 동안 서버 경로 scope 전체에 영향 | O1과 같음 |
 | SSRF·IDOR | 해당 없음 | 사용자 ID로 토큰을 조회하는 API에서 **IDOR**(남의 토큰 사용) 위험. 인가 계층 필수. 서버가 사용자 입력 URL을 구글에 보내지 않으면 SSRF 면은 작음 | 토큰이 요청에 실려 오므로 IDOR 면은 작음. 대신 서버가 "임의 토큰으로 구글을 호출하는 프록시"가 되어 남용(남의 토큰 시험, 한도 소진) 가능 → 레이트 리밋 |
 | CSRF·state·PKCE | GIS가 팝업·콜백을 처리. 개발자는 `state` 사용 권장 (미확인: 토큰 모델에서 필수 여부) | 인가 코드 흐름은 **`state` 검증 필수**, PKCE 사용 권장, redirect URI 정확 일치. 서버 세션과 묶어야 함. 현재 서버엔 세션·인증이 없음 | O1과 같음 |
 | 토큰 재사용·장기 유효 | access token 약 1시간 | refresh token은 사용자가 철회하거나 구글이 무효화할 때까지 장기 유효. **탈취 시 오래 지속** | O1과 같음 |
@@ -61,7 +61,7 @@ meet의 사용 패턴은 "링크를 열어 몇 분 안에 응답"이다(PRD 기�
 | 사용자 연동 해제 | 브라우저 토큰 폐기(`google.accounts.oauth2.revoke`). 서버 작업 없음 | 서버가 구글 revoke 엔드포인트 호출 + 암호문 삭제 + 해제 API·UI 필요 | O1과 같음 |
 | 구글 쪽에서 사용자가 철회 | 영향 없음(토큰이 곧 만료) | 다음 갱신 때 `invalid_grant`. 서버가 실패를 처리하고 저장분을 삭제해야 함 | O1과 같음 |
 | refresh token 자연 만료 | 해당 없음 | 공식 문서 기준(총괄 전달, 3개 페이지 본문 확인): 사용자 철회, **6개월 미사용**, 비밀번호 변경(Gmail scope일 때), 관리자 정책 제한, 세션 제어 만료. 같은 계정·같은 client ID당 refresh token **100개 제한**, 초과 시 가장 오래된 것이 경고 없이 무효화. 서버 저장 시 "만료 토큰 정리 + 재동의 UX"가 요구된다 | 해당 없음 |
-| "90일 자동 삭제" 정책과의 정합 | **충돌 없음.** 서버에 구글 데이터가 없음 | **충돌 소지.** meet의 90일 삭제는 모임 단위이고 토큰은 사용자 단위(모임보다 오래 삶). 토큰 수명·보관·삭제 기준을 별도로 정해야 하고, RDS 백업·스냅샷에 암호문이 남는 기간까지 포함해 정의해야 한다 | 충돌 없음 |
+| "90일 자동 삭제" 정책과의 정합 | **토큰·원본은 서버에 없어 충돌 없음.** 사용자가 응답으로 저장한 가능 시간은 기존 모임 데이터로서 90일 정책을 따름 (구글 파생 여부는 U-26) | **충돌 소지.** meet의 90일 삭제는 모임 단위이고 토큰은 사용자 단위(모임보다 오래 삶). 토큰 수명·보관·삭제 기준을 별도로 정해야 하고, RDS 백업·스냅샷에 암호문이 남는 기간까지 포함해 정의해야 한다 | 충돌 없음 |
 
 ### 2.5 한 줄 평가
 
@@ -84,12 +84,12 @@ freebusy는 일정 제목·참석자·장소 없이 **바쁜 구간만** 돌려�
 
 (a)를 OAuth로 꼭 해야 한다면: `calendar.events`(모든 캘린더의 일정 조회·수정이라 넓음)보다 `calendar.app.created`(앱이 만든 보조 캘린더에만 접근. 단 사용자는 기본 캘린더가 아닌 별도 캘린더에서 일정을 보게 되어 UX가 나쁨)를 비교해야 한다. `calendar.events.owned` 같은 중간 scope의 존재와 분류는 이번에 확인하지 못했다 (미확인). 필요해지면 구글 scope 표에서 재확인한다.
 
-freebusy scope에는 두 이름이 있다: `calendar.freebusy`와 `calendar.events.freebusy`(구글 문서상 둘 다 Freebusy query가 허용). 후자는 "접근 가능한 구글 캘린더들의 가용성" 설명이다 [3][4]. **조회 대상을 `primary` 한 개로 고정**하고 `calendar.freebusy`를 쓰는 안을 권장한다. 어느 쪽이든 두 scope의 정확한 차이는 구글 문서로 한 번 더 확인한다 (미확인).
+freebusy scope에는 두 이름이 있다: `calendar.freebusy`와 `calendar.events.freebusy`(검색 요약 기준 둘 다 Freebusy query가 허용). 후자는 "접근 가능한 구글 캘린더들의 가용성" 설명이다 [3][4]. **조회 대상을 `primary` 한 개로 고정**하고 `calendar.freebusy`를 쓰는 안을 권장한다. 어느 쪽이든 두 scope의 정확한 차이는 구글 문서로 한 번 더 확인한다 (미확인).
 
 ### 3.2 구글 정책
 
 - **Google API Services User Data Policy**: 구글 사용자 데이터는 공개한 개인정보처리방침 범위 안에서만 쓰고, **Limited Use** 요건(요청한 기능 제공·개선 외 사용 금지, 광고 금지, 사람의 열람 제한 등)이 원시 데이터뿐 아니라 집계·익명화·파생 데이터에도 적용된다. 전송·저장 중 보호가 요구된다 [5]. **이 요건은 O1에서도 적용된다**(우리 앱이 구글 데이터를 받는 주체이므로). 저장 여부가 아니라 "접근·사용"에 걸린다.
-- **앱 검증**: 민감(sensitive) scope는 구글 검토와 동의 화면의 민감 표시가 필요하고, 제한(restricted) scope는 추가로 보안 평가(CASA, 12개월마다 재평가)와 수 주의 검증이 필요하다. 서버를 통해 제한 데이터에 접근하는 앱에 이 평가가 요구된다 [5][6].
+- **앱 검증**: 민감(sensitive) scope는 구글 검토와 동의 화면의 민감 표시가 필요하고, 제한(restricted) scope는 추가로 보안 평가(CASA, 12개월마다 재평가 — 검색 요약 기준)와 수 주의 검증이 필요하다. 서버를 통해 제한 데이터에 접근하는 앱에 이 평가가 요구된다 [5][6].
 - **캘린더 scope의 분류**: 구글 Calendar scope는 7종(`calendar`, `calendar.readonly`, `calendar.freebusy`, `calendar.events`, `calendar.events.freebusy`, `calendar.events.owned`, `calendar.app.created`)이고 "가장 좁은 scope를 쓰라"고 안내한다 (총괄이 읽은 구글 문서 3페이지 기준, 본문 확인). 그러나 그 페이지들에는 **scope별 민감/제한 분류 표기가 없었다** → 분류는 (미확인). 확인 경로: (1) Google Cloud Console → OAuth 동의 화면(Data Access/범위 추가)에서 scope를 추가하면 민감·제한 표시가 나온다, (2) 구글의 OAuth 앱 검증 FAQ·"Sensitive/Restricted scope verification" 페이지, (3) scopes 표 [7]. 구현 착수 전 이 확인이 필요하다 (U-24). 공개 앱이 특정 사용자 데이터 scope를 쓰면 검증이 필요하다고만 나오며 어떤 scope가 해당하는지는 위 경로로 확인한다.
 - 검증 전(Testing 상태·미검증 앱)에는 테스트 사용자 수 제한과 경고 화면이 있고, Testing 상태 프로젝트의 refresh token은 7일 만료다(이름·이메일·프로필만 쓰는 경우는 예외. Calendar scope는 예외 밖이라 7일이 적용되는 것으로 추정하나 문서에 명시되진 않음). 일반 사용자에게 열려면 검증을 거쳐야 한다 (추정).
 
@@ -100,8 +100,8 @@ freebusy scope에는 두 이름이 있다: `calendar.freebusy`와 `calendar.even
 | 항목 | O1 | O2 | O3 |
 | --- | --- | --- | --- |
 | 서버 저장 | 없음 | 구글 계정 식별자(sub), 이메일(선택), 암호화된 refresh token, 부여 scope, 연동 시각 | 없음 (로그 잔존분 제외) |
-| 서버로 가는 구글 데이터 | 없음(freebusy는 브라우저 안에서만 쓰고 서버로 안 보냄) | 서버가 freebusy 결과를 받아 처리 | 요청 중 처리 |
-| 개인정보 처리 관점 | 우리 서버는 구글 사용자 데이터를 처리하지 않음. 그래도 구글 정책상 앱의 개인정보처리방침에는 접근하는 구글 데이터를 밝혀야 함 | 계정 식별자·토큰은 개인정보 또는 이에 준하는 자격정보로 볼 가능성이 크다 (추정). 수집·이용 동의, 보유·파기, 안전성 확보조치(암호화·접근통제·접속기록)가 걸린다 → 법률 검토 필요 | 서버 처리 위탁/경유에 해당하는지 검토 필요 |
+| 서버로 가는 구글 데이터 | freebusy 원본·토큰은 서버로 가지 않는다. **단 사용자가 확인·수정한 "가능한 시간"(freebusy에서 파생된 값일 수 있음)은 기존 `PUT responses`로 서버에 저장되고 R-04-7에 따라 모든 참여자에게 공개된다.** 이것이 구글 정책상 파생 데이터의 서버 처리·제3자 공개에 해당하는지는 (미확인, 정책·법률 확인 필요, U-26) | 서버가 freebusy 결과를 받아 처리 | 요청 중 처리 |
+| 개인정보 처리 관점 | 서버가 구글 토큰·freebusy 원본을 처리하지는 않음. 사용자가 확인한 가능 시간의 저장·공개가 구글 파생 데이터 처리인지는 (미확인, U-26). 어느 쪽이든 구글 정책상 앱의 개인정보처리방침에는 접근하는 구글 데이터를 밝혀야 함 | 계정 식별자·토큰은 개인정보 또는 이에 준하는 자격정보로 볼 가능성이 크다 (추정). 수집·이용 동의, 보유·파기, 안전성 확보조치(암호화·접근통제·접속기록)가 걸린다 → 법률 검토 필요 | 서버 처리 위탁/경유에 해당하는지 검토 필요 |
 
 기획 PRD의 "회원 없음·저장 항목 한정(SC-09)·90일 자동 삭제(D-3, 법률 검토 전 잠정값)" 전제가 O2/회원 기능에서는 바뀐다. 어떤 옵션이든 기획·법률이 D-3과 함께 정해야 한다.
 
@@ -109,7 +109,7 @@ freebusy scope에는 두 이름이 있다: `calendar.freebusy`와 `calendar.even
 
 ## 4. 현재 서버 상태 점검 (코드·설정 근거)
 
-기준: `origin/main` 18d08a8의 worktree. 모두 (확인)이며 파일을 병기한다. 이전 문서의 (미확인)을 정정한 곳은 **정정**으로 표시.
+기준: `origin/main` 18d08a8의 worktree. 코드·설정 사실은 (확인)이며 파일을 병기한다. 칸 안에 (추정)·(미확인)으로 따로 표시한 것은 예외다. 이전 문서의 (미확인)을 정정한 곳은 **정정**으로 표시.
 
 | # | 항목 | 확인 내용 | 토큰 저장(O2)에 대한 의미 |
 | --- | --- | --- | --- |
@@ -119,9 +119,9 @@ freebusy scope에는 두 이름이 있다: `calendar.freebusy`와 `calendar.even
 | SV-4 | actuator·Swagger | `api/build.gradle.kts`에 `starter-actuator`, `springdoc-openapi-starter-webmvc-ui` 있음. `management.*` 설정 없음(검색 0건) → 노출 범위는 Spring Boot 기본값(웹에는 소수 엔드포인트만). Swagger UI(`/swagger-ui`)는 설정 없이 켜짐 (springdoc 기본, 추정) | 노출 경로를 배포 앞단에서 차단하는 것이 meet 설계 P1 전제와 동일 |
 | SV-5 | OpenTelemetry·Prometheus **정정** | 이전 문서: "미확인". 이번 확인: `libs.versions.toml`·모든 `*.kts`·`application.yaml`에 opentelemetry·micrometer-prometheus 의존/설정 **없음**(검색 0건). `CLAUDE.md`·`CONTEXT.md`의 "OpenTelemetry 계측"은 코드 근거가 없다. jib 설정에 `-javaagent` 없음. 남는 미확인: 배포 환경이 에이전트를 외부에서 붙이는지 | 코드 상으로 헤더 캡처 구성은 없다. 외부 에이전트(Java agent, APM 사이드카)가 붙는지는 인프라 확인 필요 |
 | SV-6 | 로그 | `application.yaml`: `logging.level.root: INFO`, `spring.jpa.show-sql: true`(프로필 구분 없음, `application-prod.yaml`은 **0바이트**). SQL 문은 stdout에 찍히나 바인드 값은 Hibernate 기본 수준에선 안 찍힘 (추정: 해당 로거를 TRACE로 올리면 찍힘). 요청 로깅 필터는 소스에 없음. `eunoia-spring-web`이 필터를 가지는지는 jar를 로컬에서 찾지 못해 (미확인) | 토큰 컬럼이 SQL 로그에 값으로 찍히지 않도록 TRACE 금지·점검 필요. `@ToString`/예외 메시지에 토큰이 들어가지 않게 해야 함 |
-| SV-7 | 시크릿 관리 | DB 자격 증명은 AWS Secrets Manager(`prod/texhol-db-credentials`, `prod/moyemap-db-credentials`)에서 `SecretRegistry`로 읽는다 (`texhol/config/DataSourceConfig.kt`, `moyemap/.../DataSourceConfig.kt`). 암호는 로그에 `*`로 가려 찍는다. 좋은 점: 자격 증명이 코드·yaml에 없다. 나쁜 점: **secret-id가 기본 `application.yaml`에 `prod/…`로 고정**, 프로필별 override가 없다(prod yaml 비어 있음) → dev/stg도 prod 시크릿을 가리킬 수 있다 (환경별 주입이 있는지는 배포 설정 밖이라 (미확인)) | 앱 시크릿(OAuth client secret 등)도 같은 방식으로 둘 수 있다. 환경 분리가 선행 과제 |
+| SV-7 | 시크릿 관리 | DB 자격 증명은 AWS Secrets Manager(`prod/texhol-db-credentials`, `prod/moyemap-db-credentials`)에서 `SecretRegistry`로 읽는다 (`texhol/config/DataSourceConfig.kt`, `moyemap/.../DataSourceConfig.kt`). 암호는 debug 로그에 `*`로 가려 찍지만 글자 수가 노출된다(texhol :68, moyemap :61, 영향 작음). 좋은 점: 자격 증명이 코드·yaml에 없다. 나쁜 점: **secret-id가 기본 `application.yaml`에 `prod/…`로 고정**, 프로필별 override가 없다(prod yaml 비어 있음) → dev/stg도 prod 시크릿을 가리킬 수 있다 (환경별 주입이 있는지는 배포 설정 밖이라 (미확인)) | 앱 시크릿(OAuth client secret 등)도 같은 방식으로 둘 수 있다. 환경 분리가 선행 과제 |
 | SV-8 | KMS·암호화 구성 | `libs.versions.toml`에 `aws-sdk-kotlin-kms-jvm` 항목은 있으나 **어느 모듈도 쓰지 않는다**(`*.kts` 참조 없음). 과거에 `EmailCryptoConverter`(AES)가 `util` 모듈에 있었고 `aa1123c`에서 eunoia의 `AESCrypto`로 옮겼다는 커밋이 있으나, 현재 `main`엔 암호화 컨버터가 없다(`AttributeConverter`는 `VenueTagsConverter` 하나, JSON용). eunoia jar 내용은 (미확인) | 봉투 암호화(KMS 데이터 키)를 새로 구현해야 한다. 고정 AES 키를 yaml/Secrets에 두는 방식은 KMS 대비 약하다 |
-| SV-9 | DB 연결 | JDBC URL이 `jdbc:mysql://host:port/db` 형태로 TLS 옵션 없음 (`DataSourceConfig.kt`의 `createHikariDataSource`). 호스트 `132.226.227.63`이 `application.yaml`에 하드코딩. 이 주소가 공인 주소인지, DB 앞 보안그룹 범위는 (미확인). MySQL Connector/J의 `sslMode` 기본값과 서버 TLS 설정은 (미확인) | 토큰 암호문과 DB 자격 증명이 구간 암호화 없이 오갈 수 있다면 DB 트래픽 도청 위험. `sslMode=VERIFY_IDENTITY` 요구 검토 |
+| SV-9 | DB 연결 | JDBC URL이 `jdbc:mysql://host:port/db` 형태로 TLS 옵션 없음 (`DataSourceConfig.kt`의 `createHikariDataSource`). 호스트 `132.226.227.63`이 `application.yaml`에 하드코딩. 이 주소가 공인 주소인지, DB 앞 보안그룹 범위는 (미확인). MySQL Connector/J의 `sslMode` 기본값은 PREFERRED(인증서 미검증)로 알려져 있으나 이 서버의 드라이버(libs.versions.toml: mysql 9.6.0)에서 직접 확인하지 않았고 서버 TLS 설정도 (미확인) | 토큰 암호문과 DB 자격 증명이 구간 암호화 없이 오갈 수 있다면 DB 트래픽 도청 위험. `sslMode=VERIFY_IDENTITY` 요구 검토 |
 | SV-10 | CORS·세션·CSRF | CORS 설정 없음(검색 0건). 세션·쿠키 인증 없음 | 브라우저 직접 호출 API를 열려면 CORS 신규 설계(meet 설계 §1.7). 쿠키 세션을 쓰면 CSRF 방어 필요 |
 | SV-11 | 레이트 리밋 | 없음 (meet 설계 §1.11) | O3·로그인 엔드포인트의 남용 방지 수단 없음 |
 | SV-12 | WebSocket 의존 | `api/build.gradle.kts`에 `spring-boot-starter-websocket` 있으나 `@Controller`·WebSocket 설정은 소스에 없음 | 미사용 의존. 공격면 정리 대상 |
@@ -161,8 +161,8 @@ freebusy scope에는 두 이름이 있다: `calendar.freebusy`와 `calendar.even
 
 O1의 잔여 위험과 대응:
 
-- XSS로 메모리 토큰 탈취 → 엄격한 CSP, 토큰을 저장소(local/session storage·쿠키)에 쓰지 않음, freebusy는 읽기 전용·내용 없음. 이것은 프론트 책임이므로 프론트에 요청한다.
-- freebusy 결과를 **서버로 보내지 않는다**. 브라우저에서 칠하기 격자로 변환해 사용자가 확인한 "가능한 시간"만 기존 `PUT responses`로 전송한다 (서버 계약 변경 없음, 서버는 출처(구글 연동 여부)를 알 필요 없음. `source`와 같은 계측이 필요하면 별도 결정).
+- XSS로 메모리 토큰 탈취 → 엄격한 CSP(GIS 스크립트·팝업 도메인 허용 필요, 미확인: 정확한 목록), 토큰을 저장소(local/session storage·쿠키)에 쓰지 않음, freebusy는 읽기 전용·내용 없음. 이것은 프론트 책임이므로 프론트에 요청한다.
+- freebusy **원본을 서버로 보내지 않는다**. 브라우저에서 칠하기 격자로 변환해 사용자가 확인한 "가능한 시간"만 기존 `PUT responses`로 전송한다 (서버 계약 변경 없음, 서버는 출처(구글 연동 여부)를 알 필요 없음. `source`와 같은 계측이 필요하면 별도 결정).
 - 사용자가 동의 화면에서 거절·철회 → 수동 칠하기로 폴백.
 
 ### 6.2 Phase 2 단계 제안
@@ -174,7 +174,7 @@ O1의 잔여 위험과 대응:
 | G-2 | (b) GIS 토큰 모델로 `calendar.freebusy` 요청 → `freebusy.query`(`primary`) → 칠하기 격자에 미리 채우기(사용자 확인 후 반영), 연동 해제(revoke) 버튼 | 프론트 | 없음 |
 | G-3 | 사용성 테스트: 재요청 빈도·팝업 차단·거절 시 폴백, 접근성 | 디자인·QA | 없음 |
 | G-4 | 앱 검증 제출(분류에 따라 민감/제한 절차), 방침 문서 공개 | 사용자 | 없음 |
-| G-5 (조건부) | 회원 기능이 결정되고 오프라인 접근이 요구될 때만 O2 | 백엔드 | §5 전체, 선행 S-항목 |
+| G-5 (조건부) | 회원 기능이 결정되고 오프라인 접근이 요구될 때만 O2 | 백엔드 | §5 전체, 선행 SV-항목 |
 
 백엔드의 역할: 위 단계에서는 계약·서버 변경이 없다. **서버가 해야 할 일은 "구글 토큰을 받지 않도록" 유지하는 것**이다 — 요청·응답·로그에 `Authorization`/구글 토큰이 오지 않는지 meet 구현 시 로그 위생 테스트에 포함한다. 서버에 CORS·CSP 요구가 생기면 meet 설계 §1.7과 함께 처리한다.
 
@@ -209,6 +209,8 @@ O2를 택하는 경우 서버 테스트 요구(참고):
 | U-23 | O2를 택할 경우: 회원 기능 범위, 토큰 보유 기간·삭제 기준(90일 정책·백업과의 정합), KMS·IAM 구성 담당 | — | 법률 검토 필요 (D-3과 함께) |
 | U-24 | 구글 Cloud 프로젝트 소유자와 동의 화면 설정, `calendar.freebusy`가 민감/제한 중 무엇인지 콘솔 확인, 검증 제출 담당 | 사용자가 콘솔에서 확인 | 이 문서는 분류를 확인하지 못했다 |
 | U-25 | 개인정보처리방침·구글 Limited Use 진술 작성 주체와 법률 검토 | — | 법률 검토 필요 |
+| U-26 | 사용자가 확인·수정해 저장·공개되는 "가능한 시간"이 구글 정책상 파생 데이터에 해당하는지, 해당하면 공개(다른 참여자에게 전송)가 Limited Use 허용 범위인지 | 정책 확인 후 결정 (미확인) | 법률 검토 필요 |
+| U-27 | GIS 토큰 모델은 OAuth 클라이언트에 승인된 JavaScript 출처 등록이 필요하다. Vercel 프리뷰처럼 바뀌는 도메인에서 동작하는지(와일드카드 허용 여부) | 구글 문서 확인 (미확인) | G-0에서 확인 |
 | U-2 (재게) | 현재 서버의 공개 여부·앞단 구성 | meet 설계 §6 참조 | O1에서는 이 항목이 구글 기능을 막지 않는다 |
 
 ---
@@ -236,14 +238,14 @@ O2를 택하는 경우 서버 테스트 요구(참고):
 - "구글 연동만"은 서버 저장 없이 가능하다. 서버에 토큰을 두는 순간 "회원 기능과 동급의 책임(보유·파기·보안조치)"이 생긴다. 따라서 회원 비교는 **"오프라인 접근/기기 간 연동이 필요한가"** 라는 질문으로 정리할 수 있다.
 - 두 목적(캘린더 추가, 바쁜 시간 채우기)은 사용자가 있는 때에만 필요하므로 오프라인 접근 요구가 없다.
 - 캘린더 추가는 OAuth 없이 가능하다. 구글 권한은 freebusy 읽기 하나만 요청하는 안을 권장한다.
-- 토큰이 서버에 없으면 "90일 자동 삭제"·SC-09("저장 항목 한정") 전제가 그대로 유지된다. 서버에 구글 계정 정보를 저장하면 D-3(법률 검토)이 다시 필요하다.
+- 토큰이 서버에 없으면 "90일 자동 삭제"·SC-09("저장 항목 한정") 전제가 토큰·원본 기준으로는 유지된다. 단 사용자가 저장한 가능 시간이 구글 파생 데이터인지는 정책 확인이 필요하다(U-26). 서버에 구글 계정 정보를 저장하면 D-3(법률 검토)이 다시 필요하다.
 - UX 비용: 토큰 만료(약 1시간 추정)마다 버튼 한 번. 사용성 테스트 항목으로 올릴 것.
 
 ---
 
 ## 10. 출처
 
-모두 이번 세션에서 검색으로 얻은 요약을 근거로 하며, 본문 전체를 직접 읽지 못한 항목은 위에서 (미확인)으로 표시했다.
+구글 관련 서술은 (검색 요약) 또는 총괄이 서브에이전트로 읽은 3개 페이지 보고를 근거로 하며, 본문 전체를 직접 읽지 못했다. 확인이 부족한 항목은 위에서 (미확인)으로 표시했다.
 
 1. Google Identity Services — Choose a user authorization model: https://developers.google.com/identity/oauth2/web/guides/choose-authorization-model
 2. Google Identity Services — Use the token model / Use the code model: https://developers.google.com/identity/oauth2/web/guides/use-token-model , https://developers.google.com/identity/oauth2/web/guides/use-code-model

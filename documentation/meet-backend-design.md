@@ -316,6 +316,7 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 | `admin_key_hash` BINARY(32) | |
 | `confirmation` JSON NULL, `confirmation_previous` JSON NULL, `confirmed_at` | 절대 키 `(dayKey, slotOfDay)` 목록 + 시작/종료 시각 |
 | `layout_rev`, `response_rev`, `meet_rev` | §1.2, §1.7 |
+| `layout_changed_at` | 날짜/요일/시간 범위 변경 시각 (`Meet.layoutChangedAt`, §1.12) |
 | `response_count` | 상한 100 (§1.4) |
 | `last_activity_at`, `expires_at` | `expires_at`에 인덱스 |
 | `source` NULL | AC-06-2 |
@@ -394,8 +395,8 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 | U-7 | CORS 허용 오리진(프로덕션·Vercel 프리뷰), API 기본 경로/도메인(`/v1`, 서버 URL — 계약의 `api.example.invalid` 교체) | 설정 주입 | |
 | U-8 | 만료 배치 실행 주체: 앱 `@Scheduled` + `SKIP LOCKED` / 분산 락(ShedLock) / 외부 스케줄러 | 앱 `@Scheduled` + `SKIP LOCKED` | |
 | U-9 | 새 의존성 허용: Testcontainers(MySQL), (선택) Bucket4j, ShedLock | Testcontainers만 | |
-| U-13 | 수정 API 거절 방식: 규칙 기반(권장) vs `If-Match` 일괄 거절. LM-PRD-01 §8.8 "새 응답이 들어온 경우도 거절"의 의도 확인 | 규칙 기반 | 기획 확인 |
-| U-14 | `lockedDates`/`lockedWeekdays`를 모든 viewer에게 내림(PRD 제안은 총무 키 유효 시만) — 기획·프론트에 공지 | 모든 viewer | §1.9 근거 |
 | U-10 | 기획·프론트 확인 요청(§1.12)에 대한 답: 요일+종일, 개명 허용, 0명 확정, 과거 날짜, 90일 기산 기준, 확정 상태 총무의 응답 삭제 허용, `source`와 SC-09 적합성, 총무 키 분실 시 복구 불가가 의도인지 | — | 사용자가 기획에 전달하거나 직접 답 |
 | U-11 | `POST /meets` 멱등 키(`Idempotency-Key`) 도입 여부 | P2로 미룸 | 총무 키 유실 방지 |
 | U-12 | 이 문서의 위치와 이후 PRD 성격 문서의 위치(`documentation/` vs 루트 `MEET.md`) | `documentation/` 유지 | 기존 관례 없음 |
+| U-13 | 수정 API 거절 방식: 규칙 기반(권장) vs `If-Match` 일괄 거절. LM-PRD-01 §8.8 "새 응답이 들어온 경우도 거절"의 의도 확인 | 규칙 기반 | 기획 확인 |
+| U-14 | `lockedDates`/`lockedWeekdays`를 모든 viewer에게 내림(PRD 제안은 총무 키 유효 시만) — 기획·프론트에 공지 | 모든 viewer | §1.9 근거 |

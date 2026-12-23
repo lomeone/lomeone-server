@@ -60,7 +60,7 @@ meet의 사용 패턴은 "링크를 열어 몇 분 안에 응답"이다(PRD 기�
 | --- | --- | --- | --- |
 | 사용자 연동 해제 | 브라우저 토큰 폐기(`google.accounts.oauth2.revoke`). 서버 작업 없음 | 서버가 구글 revoke 엔드포인트 호출 + 암호문 삭제 + 해제 API·UI 필요 | O1과 같음 |
 | 구글 쪽에서 사용자가 철회 | 영향 없음(토큰이 곧 만료) | 다음 갱신 때 `invalid_grant`. 서버가 실패를 처리하고 저장분을 삭제해야 함 | O1과 같음 |
-| refresh token 자연 만료 | 해당 없음 | Testing 상태 앱은 7일, 장기 미사용·한도 초과 등으로 무효화될 수 있다. 공식 문서 `oauth2#expiration`에 규칙이 있으나 **이번 세션에서 본문을 직접 확인하지 못했다** (미확인, 포럼 근거만) | 해당 없음 |
+| refresh token 자연 만료 | 해당 없음 | 공식 문서 기준(총괄 전달, 3개 페이지 본문 확인): 사용자 철회, **6개월 미사용**, 비밀번호 변경(Gmail scope일 때), 관리자 정책 제한, 세션 제어 만료. 같은 계정·같은 client ID당 refresh token **100개 제한**, 초과 시 가장 오래된 것이 경고 없이 무효화. 서버 저장 시 "만료 토큰 정리 + 재동의 UX"가 요구된다 | 해당 없음 |
 | "90일 자동 삭제" 정책과의 정합 | **충돌 없음.** 서버에 구글 데이터가 없음 | **충돌 소지.** meet의 90일 삭제는 모임 단위이고 토큰은 사용자 단위(모임보다 오래 삶). 토큰 수명·보관·삭제 기준을 별도로 정해야 하고, RDS 백업·스냅샷에 암호문이 남는 기간까지 포함해 정의해야 한다 | 충돌 없음 |
 
 ### 2.5 한 줄 평가
@@ -90,8 +90,8 @@ freebusy scope에는 두 이름이 있다: `calendar.freebusy`와 `calendar.even
 
 - **Google API Services User Data Policy**: 구글 사용자 데이터는 공개한 개인정보처리방침 범위 안에서만 쓰고, **Limited Use** 요건(요청한 기능 제공·개선 외 사용 금지, 광고 금지, 사람의 열람 제한 등)이 원시 데이터뿐 아니라 집계·익명화·파생 데이터에도 적용된다. 전송·저장 중 보호가 요구된다 [5]. **이 요건은 O1에서도 적용된다**(우리 앱이 구글 데이터를 받는 주체이므로). 저장 여부가 아니라 "접근·사용"에 걸린다.
 - **앱 검증**: 민감(sensitive) scope는 구글 검토와 동의 화면의 민감 표시가 필요하고, 제한(restricted) scope는 추가로 보안 평가(CASA, 12개월마다 재평가)와 수 주의 검증이 필요하다. 서버를 통해 제한 데이터에 접근하는 앱에 이 평가가 요구된다 [5][6].
-- **캘린더 scope의 분류**: 이번 검색에서 구글 공식 표로 `calendar.freebusy`·`calendar.events.freebusy`가 "민감"인지 "제한"인지 **확인하지 못했다** (미확인). 제3자 자료 사이에서도 엇갈린다. 판정 방법: 구글 Cloud Console의 OAuth 동의 화면(Data Access)에서 scope를 추가하면 민감/제한 표시가 나온다. 구현 착수 전에 이 한 번의 확인이 필요하다 (U-24). 일반적으로 캘린더 scope가 Gmail·Drive 같은 제한 분류인지는 확인하지 못했으므로 단정하지 않는다.
-- 검증 전(Testing 상태·미검증 앱)에는 테스트 사용자 수 제한과 경고 화면이 있고, Testing 상태에서는 refresh token이 7일에 만료된다는 포럼 보고가 있다 (미확인: 공식 문서 직접 확인 못함). 일반 사용자에게 열려면 검증을 거쳐야 한다 (추정).
+- **캘린더 scope의 분류**: 구글 Calendar scope는 7종(`calendar`, `calendar.readonly`, `calendar.freebusy`, `calendar.events`, `calendar.events.freebusy`, `calendar.events.owned`, `calendar.app.created`)이고 "가장 좁은 scope를 쓰라"고 안내한다 (총괄이 읽은 구글 문서 3페이지 기준, 본문 확인). 그러나 그 페이지들에는 **scope별 민감/제한 분류 표기가 없었다** → 분류는 (미확인). 확인 경로: (1) Google Cloud Console → OAuth 동의 화면(Data Access/범위 추가)에서 scope를 추가하면 민감·제한 표시가 나온다, (2) 구글의 OAuth 앱 검증 FAQ·"Sensitive/Restricted scope verification" 페이지, (3) scopes 표 [7]. 구현 착수 전 이 확인이 필요하다 (U-24). 공개 앱이 특정 사용자 데이터 scope를 쓰면 검증이 필요하다고만 나오며 어떤 scope가 해당하는지는 위 경로로 확인한다.
+- 검증 전(Testing 상태·미검증 앱)에는 테스트 사용자 수 제한과 경고 화면이 있고, Testing 상태 프로젝트의 refresh token은 7일 만료다(이름·이메일·프로필만 쓰는 경우는 예외. Calendar scope는 예외 밖이라 7일이 적용되는 것으로 추정하나 문서에 명시되진 않음). 일반 사용자에게 열려면 검증을 거쳐야 한다 (추정).
 
 ### 3.3 개인정보보호법 관점 (법률 검토 필요)
 
@@ -113,22 +113,22 @@ freebusy scope에는 두 이름이 있다: `calendar.freebusy`와 `calendar.even
 
 | # | 항목 | 확인 내용 | 토큰 저장(O2)에 대한 의미 |
 | --- | --- | --- | --- |
-| S-1 | Spring Security 없음 | 전체 `*.kts`·`gradle/libs.versions.toml`에 `spring-boot-starter-security` 없음. `build.gradle.kts:95`의 `eunoia.security`만 있음. `infrastructure/.../config/aws/SecurityConfiguration.kt`는 이름과 달리 **AWS Secrets Manager 클라이언트 빈**일 뿐 (인증 설정 아님) | 필터 체인·세션·CSRF·인가가 전혀 없다. 토큰을 사용자에 묶을 수단이 없다 |
-| S-2 | GraphQL이 인증 없이 **쓰기(Mutation)** 를 노출 | `api/src/main/resources/schema/**`에 texhol(`createStore`, `createPlayer`, `createReservation`, `cancelReservation`, `updateGameSessionStatus`, `addReBuy` …)·moyemap(`createReview`, `submitVenue`) mutation이 있고, 소스 내 인증·권한 코드 없음. 서버의 공개 여부는 (미확인, U-2) | 공개라면 이미 쓰기가 열려 있다. 같은 프로세스에 토큰을 두면 이 면의 침해가 토큰 침해로 직결 |
-| S-3 | GraphQL 도구 노출 설정 | 소스·yaml에 `graphiql`·introspection 관련 설정 없음(검색 결과 0건). 실제 기본 동작은 DGS/Spring GraphQL 버전별 기본값에 따르며 (미확인) | 스키마 노출 여부를 실행해 확인해야 한다 |
-| S-4 | actuator·Swagger | `api/build.gradle.kts`에 `starter-actuator`, `springdoc-openapi-starter-webmvc-ui` 있음. `management.*` 설정 없음(검색 0건) → 노출 범위는 Spring Boot 기본값(웹에는 소수 엔드포인트만). Swagger UI(`/swagger-ui`)는 설정 없이 켜짐 (springdoc 기본, 추정) | 노출 경로를 배포 앞단에서 차단하는 것이 meet 설계 P1 전제와 동일 |
-| S-5 | OpenTelemetry·Prometheus **정정** | 이전 문서: "미확인". 이번 확인: `libs.versions.toml`·모든 `*.kts`·`application.yaml`에 opentelemetry·micrometer-prometheus 의존/설정 **없음**(검색 0건). `CLAUDE.md`·`CONTEXT.md`의 "OpenTelemetry 계측"은 코드 근거가 없다. jib 설정에 `-javaagent` 없음. 남는 미확인: 배포 환경이 에이전트를 외부에서 붙이는지 | 코드 상으로 헤더 캡처 구성은 없다. 외부 에이전트(Java agent, APM 사이드카)가 붙는지는 인프라 확인 필요 |
-| S-6 | 로그 | `application.yaml`: `logging.level.root: INFO`, `spring.jpa.show-sql: true`(프로필 구분 없음, `application-prod.yaml`은 **0바이트**). SQL 문은 stdout에 찍히나 바인드 값은 Hibernate 기본 수준에선 안 찍힘 (추정: 해당 로거를 TRACE로 올리면 찍힘). 요청 로깅 필터는 소스에 없음. `eunoia-spring-web`이 필터를 가지는지는 jar를 로컬에서 찾지 못해 (미확인) | 토큰 컬럼이 SQL 로그에 값으로 찍히지 않도록 TRACE 금지·점검 필요. `@ToString`/예외 메시지에 토큰이 들어가지 않게 해야 함 |
-| S-7 | 시크릿 관리 | DB 자격 증명은 AWS Secrets Manager(`prod/texhol-db-credentials`, `prod/moyemap-db-credentials`)에서 `SecretRegistry`로 읽는다 (`texhol/config/DataSourceConfig.kt`, `moyemap/.../DataSourceConfig.kt`). 암호는 로그에 `*`로 가려 찍는다. 좋은 점: 자격 증명이 코드·yaml에 없다. 나쁜 점: **secret-id가 기본 `application.yaml`에 `prod/…`로 고정**, 프로필별 override가 없다(prod yaml 비어 있음) → dev/stg도 prod 시크릿을 가리킬 수 있다 (환경별 주입이 있는지는 배포 설정 밖이라 (미확인)) | 앱 시크릿(OAuth client secret 등)도 같은 방식으로 둘 수 있다. 환경 분리가 선행 과제 |
-| S-8 | KMS·암호화 구성 | `libs.versions.toml`에 `aws-sdk-kotlin-kms-jvm` 항목은 있으나 **어느 모듈도 쓰지 않는다**(`*.kts` 참조 없음). 과거에 `EmailCryptoConverter`(AES)가 `util` 모듈에 있었고 `aa1123c`에서 eunoia의 `AESCrypto`로 옮겼다는 커밋이 있으나, 현재 `main`엔 암호화 컨버터가 없다(`AttributeConverter`는 `VenueTagsConverter` 하나, JSON용). eunoia jar 내용은 (미확인) | 봉투 암호화(KMS 데이터 키)를 새로 구현해야 한다. 고정 AES 키를 yaml/Secrets에 두는 방식은 KMS 대비 약하다 |
-| S-9 | DB 연결 | JDBC URL이 `jdbc:mysql://host:port/db` 형태로 TLS 옵션 없음 (`DataSourceConfig.kt`의 `createHikariDataSource`). 호스트 `132.226.227.63`이 `application.yaml`에 하드코딩. 이 주소가 공인 주소인지, DB 앞 보안그룹 범위는 (미확인). MySQL Connector/J의 `sslMode` 기본값과 서버 TLS 설정은 (미확인) | 토큰 암호문과 DB 자격 증명이 구간 암호화 없이 오갈 수 있다면 DB 트래픽 도청 위험. `sslMode=VERIFY_IDENTITY` 요구 검토 |
-| S-10 | CORS·세션·CSRF | CORS 설정 없음(검색 0건). 세션·쿠키 인증 없음 | 브라우저 직접 호출 API를 열려면 CORS 신규 설계(meet 설계 §1.7). 쿠키 세션을 쓰면 CSRF 방어 필요 |
-| S-11 | 레이트 리밋 | 없음 (meet 설계 §1.11) | O3·로그인 엔드포인트의 남용 방지 수단 없음 |
-| S-12 | WebSocket 의존 | `api/build.gradle.kts`에 `spring-boot-starter-websocket` 있으나 `@Controller`·WebSocket 설정은 소스에 없음 | 미사용 의존. 공격면 정리 대상 |
-| S-13 | 테스트 | 인증·암호화·로그 위생 테스트 없음 (해당 코드 자체가 없음) | 구현 시 새로 작성 |
-| S-14 | IAM·백업·감사 | 서버 실행 역할의 Secrets/KMS 권한, RDS 자동 백업 보관 기간, CloudTrail은 레포 밖 (미확인) | 토큰 암호문이 백업에 남는 기간이 "삭제" 문구와 맞아야 함 |
+| SV-1 | Spring Security 없음 | 전체 `*.kts`·`gradle/libs.versions.toml`에 `spring-boot-starter-security` 없음. `build.gradle.kts:95`의 `eunoia.security`만 있음. `infrastructure/.../config/aws/SecurityConfiguration.kt`는 이름과 달리 **AWS Secrets Manager 클라이언트 빈**일 뿐 (인증 설정 아님) | 필터 체인·세션·CSRF·인가가 전혀 없다. 토큰을 사용자에 묶을 수단이 없다 |
+| SV-2 | GraphQL이 인증 없이 **쓰기(Mutation)** 를 노출 | `api/src/main/resources/schema/**`에 texhol(`createStore`, `createPlayer`, `createReservation`, `cancelReservation`, `updateGameSessionStatus`, `addReBuy` …)·moyemap(`createReview`, `submitVenue`) mutation이 있고, 소스 내 인증·권한 코드 없음. 서버의 공개 여부는 (미확인, U-2) | 공개라면 이미 쓰기가 열려 있다. 같은 프로세스에 토큰을 두면 이 면의 침해가 토큰 침해로 직결 |
+| SV-3 | GraphQL 도구 노출 설정 | 소스·yaml에 `graphiql`·introspection 관련 설정 없음(검색 결과 0건). 실제 기본 동작은 DGS/Spring GraphQL 버전별 기본값에 따르며 (미확인) | 스키마 노출 여부를 실행해 확인해야 한다 |
+| SV-4 | actuator·Swagger | `api/build.gradle.kts`에 `starter-actuator`, `springdoc-openapi-starter-webmvc-ui` 있음. `management.*` 설정 없음(검색 0건) → 노출 범위는 Spring Boot 기본값(웹에는 소수 엔드포인트만). Swagger UI(`/swagger-ui`)는 설정 없이 켜짐 (springdoc 기본, 추정) | 노출 경로를 배포 앞단에서 차단하는 것이 meet 설계 P1 전제와 동일 |
+| SV-5 | OpenTelemetry·Prometheus **정정** | 이전 문서: "미확인". 이번 확인: `libs.versions.toml`·모든 `*.kts`·`application.yaml`에 opentelemetry·micrometer-prometheus 의존/설정 **없음**(검색 0건). `CLAUDE.md`·`CONTEXT.md`의 "OpenTelemetry 계측"은 코드 근거가 없다. jib 설정에 `-javaagent` 없음. 남는 미확인: 배포 환경이 에이전트를 외부에서 붙이는지 | 코드 상으로 헤더 캡처 구성은 없다. 외부 에이전트(Java agent, APM 사이드카)가 붙는지는 인프라 확인 필요 |
+| SV-6 | 로그 | `application.yaml`: `logging.level.root: INFO`, `spring.jpa.show-sql: true`(프로필 구분 없음, `application-prod.yaml`은 **0바이트**). SQL 문은 stdout에 찍히나 바인드 값은 Hibernate 기본 수준에선 안 찍힘 (추정: 해당 로거를 TRACE로 올리면 찍힘). 요청 로깅 필터는 소스에 없음. `eunoia-spring-web`이 필터를 가지는지는 jar를 로컬에서 찾지 못해 (미확인) | 토큰 컬럼이 SQL 로그에 값으로 찍히지 않도록 TRACE 금지·점검 필요. `@ToString`/예외 메시지에 토큰이 들어가지 않게 해야 함 |
+| SV-7 | 시크릿 관리 | DB 자격 증명은 AWS Secrets Manager(`prod/texhol-db-credentials`, `prod/moyemap-db-credentials`)에서 `SecretRegistry`로 읽는다 (`texhol/config/DataSourceConfig.kt`, `moyemap/.../DataSourceConfig.kt`). 암호는 로그에 `*`로 가려 찍는다. 좋은 점: 자격 증명이 코드·yaml에 없다. 나쁜 점: **secret-id가 기본 `application.yaml`에 `prod/…`로 고정**, 프로필별 override가 없다(prod yaml 비어 있음) → dev/stg도 prod 시크릿을 가리킬 수 있다 (환경별 주입이 있는지는 배포 설정 밖이라 (미확인)) | 앱 시크릿(OAuth client secret 등)도 같은 방식으로 둘 수 있다. 환경 분리가 선행 과제 |
+| SV-8 | KMS·암호화 구성 | `libs.versions.toml`에 `aws-sdk-kotlin-kms-jvm` 항목은 있으나 **어느 모듈도 쓰지 않는다**(`*.kts` 참조 없음). 과거에 `EmailCryptoConverter`(AES)가 `util` 모듈에 있었고 `aa1123c`에서 eunoia의 `AESCrypto`로 옮겼다는 커밋이 있으나, 현재 `main`엔 암호화 컨버터가 없다(`AttributeConverter`는 `VenueTagsConverter` 하나, JSON용). eunoia jar 내용은 (미확인) | 봉투 암호화(KMS 데이터 키)를 새로 구현해야 한다. 고정 AES 키를 yaml/Secrets에 두는 방식은 KMS 대비 약하다 |
+| SV-9 | DB 연결 | JDBC URL이 `jdbc:mysql://host:port/db` 형태로 TLS 옵션 없음 (`DataSourceConfig.kt`의 `createHikariDataSource`). 호스트 `132.226.227.63`이 `application.yaml`에 하드코딩. 이 주소가 공인 주소인지, DB 앞 보안그룹 범위는 (미확인). MySQL Connector/J의 `sslMode` 기본값과 서버 TLS 설정은 (미확인) | 토큰 암호문과 DB 자격 증명이 구간 암호화 없이 오갈 수 있다면 DB 트래픽 도청 위험. `sslMode=VERIFY_IDENTITY` 요구 검토 |
+| SV-10 | CORS·세션·CSRF | CORS 설정 없음(검색 0건). 세션·쿠키 인증 없음 | 브라우저 직접 호출 API를 열려면 CORS 신규 설계(meet 설계 §1.7). 쿠키 세션을 쓰면 CSRF 방어 필요 |
+| SV-11 | 레이트 리밋 | 없음 (meet 설계 §1.11) | O3·로그인 엔드포인트의 남용 방지 수단 없음 |
+| SV-12 | WebSocket 의존 | `api/build.gradle.kts`에 `spring-boot-starter-websocket` 있으나 `@Controller`·WebSocket 설정은 소스에 없음 | 미사용 의존. 공격면 정리 대상 |
+| SV-13 | 테스트 | 인증·암호화·로그 위생 테스트 없음 (해당 코드 자체가 없음) | 구현 시 새로 작성 |
+| SV-14 | IAM·백업·감사 | 서버 실행 역할의 Secrets/KMS 권한, RDS 자동 백업 보관 기간, CloudTrail은 레포 밖 (미확인) | 토큰 암호문이 백업에 남는 기간이 "삭제" 문구와 맞아야 함 |
 
-**O1을 택하면 위 목록 중 S-1~S-14 어느 것도 이번 기능의 선행조건이 아니다.** (기존 서버의 약점은 meet 구조 결정(U-1/U-2)의 문제로 남는다.) O2를 택할 때만 S-1, S-6, S-7, S-8, S-9, S-10, S-11, S-14가 선행조건이다.
+**O1을 택하면 위 목록 중 SV-1~SV-14 어느 것도 이번 기능의 선행조건이 아니다.** (기존 서버의 약점은 meet 구조 결정(U-1/U-2)의 문제로 남는다.) O2를 택할 때만 SV-1, SV-6, SV-7, SV-8, SV-9, SV-10, SV-11, SV-14가 선행조건이다.
 
 ---
 
@@ -213,7 +213,25 @@ O2를 택하는 경우 서버 테스트 요구(참고):
 
 ---
 
-## 8. 기획(planner-p2)에 전달할 요점
+## 8. 기획 질문(LM-PRD-11 §8 S-1~S-9)에 대한 답
+
+번호 충돌을 피하려고 이 문서의 서버 점검 항목은 SV-로 표기했다. 아래 S-는 기획 PRD의 질문 번호다.
+
+| 질문 | 답 |
+| --- | --- |
+| **S-1** A-1이 GIS 토큰 모델 제약 안에서 성립하는가 | **성립한다.** 토큰 모델은 서버에 refresh token 없이 브라우저에서 access token만 받는 방식이다(§2.1). 제약: refresh token이 없고 만료마다 사용자 제스처 필요, 동의 요청은 클릭 같은 제스처에서 시작해야 해 자동 팝업 불가(추정), 팝업이 필요하므로 인앱 브라우저(카카오톡 등)에서 막힐 수 있음(S-6, 미확인). 구글이 서버가 있는 앱에 인가 코드 모델을 권장하는 점도 사실이므로 "보안상 최선"이 아니라 "서버 저장 회피"라는 판단임을 기획서에 구분해 적는다 |
+| **S-2** A-2가 필요하면 refresh token 보관 | §5. 봉투 암호화(KMS 데이터 키, 암호화 컨텍스트에 사용자 ID), 키 회전(KMS 자동 회전+재암호화), 유출 대응(키 정책 차단→구글 revoke 일괄→사용자 재동의 안내→사고 보고, 법률 검토 필요). 현재 서버에 KMS 사용·암호화 컨버터가 없다(SV-8) |
+| **S-3** SC-09·처리방침·운영자 열람 금지와 양립 | **현재 서버로는 양립을 보장할 수 없다.** 운영자 열람 금지는 기술 통제(DB 계정 분리, 암호문만 저장, KMS 복호 권한 앱 역할 한정, 접근 감사)로 구현해야 하는데 그 기반이 없다(SV-1, SV-8, SV-14). "저장 항목 한정"은 계정 식별자·암호화 토큰·scope·연동 시각을 항목으로 추가해야 해 SC-09 문구 변경이 필요하다. 법률 검토 필요 |
+| **S-4** 토큰·freebusy가 로그·모니터링으로 새지 않게 | O1: 서버에 오지 않게 구조로 차단(우리 오리진 요청에 구글 토큰·freebusy 원본이 없음을 프론트 자동 테스트로 확인, §6.3). 서버 쪽: 코드상 OTel·요청 로깅 필터 없음(SV-5, SV-6)이나 외부 APM 부착 여부는 (미확인), `show-sql: true`와 SQL 바인드 로그 TRACE 금지 점검. 서버가 받는 헤더는 meet 설계의 `X-Admin-Key`·`X-Responder-Token` 위생과 함께 점검. O2/O3: §5의 로그 위생 항목 |
+| **S-5** 총무 키·응답자 토큰 모델과 구글 신원이 만나는 지점 | O1에서는 **만나지 않는다**(서버는 구글 신원을 모름, 브라우저가 freebusy를 칠하기 격자로만 변환). 만나게 하는 순간(구글 로그인으로 총무 인증 등)의 위험: (1) 총무 키(링크 기반 비밀)와 구글 계정 중 어느 쪽이 권한 근거인지 이중 모델이 되어 우회 경로 생김, (2) 응답 목록이 공개(R-04-7)인데 구글 신원(이메일 등)이 응답에 섞이면 개인정보 노출, (3) 응답자 토큰은 클라이언트 생성(약한 토큰 수용)인데 구글 sub와 묶으면 계정 연결·추적성 생김. 권장: 구글 신원을 meet 권한 모델에 쓰지 않는다 |
+| **S-6** OAuth state·PKCE·리디렉트 URI, 인앱↔외부 브라우저 전환 상태 전달 | 토큰 모델(O1): GIS가 팝업·메시지 통신을 처리하고 redirect 흐름이 없다. `state` 사용 여부·필수 여부는 (미확인). 인앱 브라우저 팝업 차단은 구글이 인앱 웹뷰에서 OAuth를 막는 정책과 함께 실측·구글 문서 확인 필요(미확인). 인가 코드 흐름(O2/B): `state`는 서버 세션에 묶어 1회용 검증, PKCE(S256) 사용, redirect URI 정확 일치·화이트리스트. **인앱→외부 브라우저 전환 시 상태를 URL 쿼리로 넘기면 `state`·코드가 로그·Referer로 샌다.** 전달이 필요하면 서버에 짧은 수명(수 분)·1회용 핸들을 저장하고 URL에는 핸들만 싣는다(저장이 생김). 구글 로그인 후 돌아올 모임 ID는 `state`에 서명해 담는다 |
+| **S-7** 연동 해제·삭제와 90일 자동 삭제 정합 | §2.4. O1: 충돌 없음(서버에 없음, 해제=브라우저 revoke). O2: 해제 시 구글 revoke+암호문 삭제, 토큰은 모임이 아니라 사용자 단위라 90일 자동 삭제와 별도 기준 필요, 6개월 미사용 시 구글이 먼저 무효화하므로 만료 토큰 정리 작업과 재동의 UX 필요, 백업 잔존 기간 명시 |
+| **S-8** 레이트 리밋·남용 | 현재 서버에 레이트 리밋 없음(SV-11, meet 설계 §1.11). O1은 우리 서버가 구글을 호출하지 않아 구글 한도·남용 경로가 우리 쪽에 없다(구글 쿼터는 구글 프로젝트 단위로 사용자 브라우저 호출에 걸리며 한도 수치는 (미확인)). O3: 임의 토큰 프록시 남용 방지에 IP·모임별 한도 필수. O2: 로그인·콜백·해제 엔드포인트 한도, 같은 계정·client당 refresh token 100개 제한에 따른 묵시적 무효화 대비 |
+| **S-9** 방식 B(회원 기능)의 세션·계정 보안 모델(개략) | Spring Security 도입(SV-1) 전제. 세션: 서버 세션 쿠키(`HttpOnly`, `Secure`, `SameSite=Lax` 이상) 또는 짧은 JWT+회전 refresh, CSRF 방어(쿠키 세션이면 토큰 또는 SameSite+Origin 검사), 로그인 시 세션 고정 방지(ID 재발급), 로그아웃·전체 기기 로그아웃, 계정 삭제 연쇄(토큰 revoke·모임 소유권 처리), 구글 `sub`를 계정 키로 쓰고 이메일은 키로 쓰지 않음(변경 가능), 이메일 검증 여부 확인, 관리자 접근 분리·감사 로그, 레이트 리밋. 개략이며 설계는 회원 기능 확정 후 별도 문서. 법률 검토 필요 |
+
+---
+
+## 9. 기획(planner-p2)에 전달할 요점
 
 - "구글 연동만"은 서버 저장 없이 가능하다. 서버에 토큰을 두는 순간 "회원 기능과 동급의 책임(보유·파기·보안조치)"이 생긴다. 따라서 회원 비교는 **"오프라인 접근/기기 간 연동이 필요한가"** 라는 질문으로 정리할 수 있다.
 - 두 목적(캘린더 추가, 바쁜 시간 채우기)은 사용자가 있는 때에만 필요하므로 오프라인 접근 요구가 없다.
@@ -223,7 +241,7 @@ O2를 택하는 경우 서버 테스트 요구(참고):
 
 ---
 
-## 9. 출처
+## 10. 출처
 
 모두 이번 세션에서 검색으로 얻은 요약을 근거로 하며, 본문 전체를 직접 읽지 못한 항목은 위에서 (미확인)으로 표시했다.
 
@@ -238,8 +256,8 @@ O2를 택하는 경우 서버 테스트 요구(참고):
 
 ### 확인하지 못한 것 (요약)
 
-- 캘린더 scope(`calendar.freebusy`, `calendar.events.freebusy`, `calendar.events`, `calendar.app.created`)의 민감/제한 분류
-- refresh token 만료 규칙의 공식 본문, GIS 토큰 모델에서 `state` 필수 여부, access token 현행 수명
+- 캘린더 scope의 민감/제한 분류(구글 문서 3페이지에 표기 없음, 확인 경로는 §3.2)
+- GIS 토큰 모델에서 `state` 필수 여부, access token 현행 수명
 - 구글 캘린더 템플릿 링크의 공식 문서 근거
 - 서버 공개 여부, 앞단 구성, IAM, 백업 보관 기간, DB TLS, eunoia jar 내용, GraphQL 도구 노출 실제 동작
 - 법률 해석(개인정보보호법)

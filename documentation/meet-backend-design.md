@@ -15,8 +15,8 @@
 읽은 자료:
 
 - 이 레포 (`origin/main` 기준 worktree): `CLAUDE.md`, `CONTEXT.md`, `README.md`, `AGENTS.md`, `ENTITY_DIAGRAM.md`, `settings.gradle.kts`, `api/src/main/resources/application.yaml`, `infrastructure/.../moyemap/config/DataSourceConfig.kt`, `domain/.../moyemap/**`, `.github/workflows/`
-- 프론트 `lomeone` `origin/main`: `packages/api/openapi.yaml` (v0.1-draft, 430줄), `docs/develop/BACKEND-REQUESTS.md`, `docs/develop/DECISIONS.md` (DEV-5~16)
-- 기획 `lomeone-prd/lomeone-00-service-master-prd.md` (v1.3): §9.2, §10.3, F-01~F-05, F-20, SC-09~12, D-3
+- 프론트 `lomeone` `origin/main`: `packages/api/openapi.yaml` (v0.1-draft, 440줄), `docs/develop/BACKEND-REQUESTS.md`, `docs/develop/DECISIONS.md` (DEV-5~16)
+- 기획 `lomeone-prd` (v1.4, PR #2 머지분): `lomeone-00-service-master-prd.md`(LM-PRD-00) §9.2, §10.3, F-01~F-05, F-20, SC-09~12, D-3, R-01-9 / `lomeone-01-mvp-web-design-prd.md`(LM-PRD-01) §8.8, §10.2
 - 디자인 `lomeone-design/QUESTIONS.md` Q-31
 
 이하 `openapi.yaml`은 위 v0.1 초안을 뜻한다. `documentation/`에는 지금까지 `release-notes/*.txt`만 있어 설계 문서의 기존 관례는 없다 (확인). 제품 문서는 루트의 `TEXHOL.md`, `MOYEMAP.md`처럼 제품명 대문자 파일이다. 이 문서는 지시에 따라 `documentation/`에 두고, 구현 단계에서 PRD 성격 내용은 루트 `MEET.md`로 옮길지 사용자가 정하면 된다.
@@ -63,12 +63,12 @@
 
 1. **서버 저장은 절대 키**: `(dayKey, slotOfDay)`. `dayKey`는 ISO 날짜(`2026-12-25`) 또는 요일 코드(`wed`), `slotOfDay = 자정 기준 분 / 30` (0~47). 모임의 `timeStart`와 무관하므로 시간 넓히기에 영향받지 않는다.
 2. **전송은 현재 레이아웃 기준 인덱스로 유지**한다. 서버가 읽을 때(`GET responses`)와 쓸 때(`PUT`) 모임의 현재 레이아웃으로 변환한다. 응답 최대 100개 × 셀 수십~수백 개 변환은 비용이 작다 (추정).
-3. `Meet`에 정수 **`layoutRev`** 를 추가한다 (날짜/요일/시간 범위가 바뀔 때만 증가). `PutResponseRequest`와 `Confirmation` PUT에 `layoutRev`를 **필수**로 넣는다. 불일치하면 `409 layout_changed`(새 코드)와 최신 `Meet`을 돌려준다. 클라이언트는 최신 레이아웃으로 인덱스를 재계산해 재시도한다.
+3. `Meet`**과 `ResponseList` 양쪽에** 정수 **`layoutRev`** 를 추가한다 (날짜/요일/시간 범위가 바뀔 때만 증가). `PutResponseRequest`와 `Confirmation` PUT에 `layoutRev`를 **필수**로 넣는다. 불일치하면 `409 layout_changed`(새 코드)와 최신 `Meet`을 돌려준다. 클라이언트는 최신 레이아웃으로 인덱스를 재계산해 재시도한다. **계약 규칙: 클라이언트는 `Meet.layoutRev`와 `ResponseList.layoutRev`가 같은 쌍의 데이터만 함께 사용한다.** 다르면 오래된 쪽을 다시 조회한다 (rev가 ETag 안에만 있으면 클라이언트가 비교할 수 없어, 옛 인덱스에 새 rev를 붙여 PUT하는 오염이 생긴다. 그래서 본문 필드로 노출).
 4. 대안(더 큰 변경): 전송도 절대 키로 바꾼다 (`{"2026-12-25": {"yes": [18,19]}}` 또는 요일별 48비트 마스크). 레이스가 구조적으로 사라지지만 DEV-14 변경이라 새 DEV가 필요하다. 이 안은 사용자 결정 항목에 올린다.
 
 **검증 규칙 (서버가 강제, 위반 시 422 `validation_failed` + `errors[].field`)**
 
-- 값 범위: `0 <= cell < dateCount * slotsPerDay` (`date_only`는 `slotsPerDay=1`).
+- 값 범위: `0 <= cell < dayCount * slotsPerDay`. `dayCount`는 `datetime`/`date_only`에서 `dates.length`, `weekday`에서 `weekdays.length`. `date_only`는 `slotsPerDay=1`.
 - 정렬·유일: 요청이 이미 오름차순, 중복 없음이어야 한다 (정렬을 서버가 고쳐주지 않는다. 계약이 "정렬된 고유 배열"이므로).
 - `yes ∩ maybe = ∅`. `maybe`는 `date_only`에서만 허용 (스키마 설명대로). 다른 모드에 `maybe`가 오면 422.
 - 배열 길이 상한은 `dateCount*slotsPerDay` 이하. 요청 본문 크기 상한(예: 64KB)을 둔다.
@@ -83,7 +83,7 @@
 - **총무 키**: 서버가 `SecureRandom`으로 22자 base62(약 131비트, 추정: 22·log2(62))를 생성한다. 엔트로피가 충분하므로 bcrypt 같은 느린 해시가 필요 없다. **SHA-256(binary 32)** 저장 + 상수 시간 비교를 권장한다. 느린 해시는 `GET /meets/{id}`(폴링)마다 `X-Admin-Key`를 검증하는 경로에서 CPU를 낭비한다. 선택: 서버 비밀(pepper, Secrets Manager — 기존 `SecretRegistry` 패턴, 확인)을 섞은 HMAC-SHA-256으로 DB 유출 시 사전 공격 여지를 더 줄인다.
 - **응답자 토큰**: 클라이언트 생성(DEV-14). 서버는 엔트로피를 통제할 수 없다. 대응: (a) 보안 스킴에 `pattern: ^[0-9A-Za-z]{22}$`를 명시한다 (현재 `responderToken`에는 pattern이 없고 `AdminKeyOptional`에만 있음, 확인). (b) 약한 토큰 선택의 영향은 **본인 응답 하나**를 타인이 덮어쓸 수 있다는 것에 한정되므로 수용한다고 기록한다. (c) 첫 PUT이 `(meetId, responderId)`에 토큰 해시를 묶는다. 이후 다른 토큰은 403.
 - `Response.id`(UUID)는 목록 응답으로 공개된다 (R-04-7). 토큰 없이는 쓸 수 없으므로 문제없다. `responderId`는 모임 범위에서만 유일하면 된다.
-- **로그 위생(중요)**: `X-Admin-Key`, `X-Responder-Token`은 어떤 로그·트레이스에도 남기지 않는다. 이 서버는 OpenTelemetry 계측이 켜져 있다 (확인: `CLAUDE.md` Observability). HTTP 헤더 캡처 설정이 있는지는 (미확인)이므로 구현 시 점검 항목이다. 접근 로그는 쿼리스트링에 비밀을 넣지 않으므로(헤더 전송) 경로의 `meetId`만 남는다.
+- **로그 위생(중요)**: `X-Admin-Key`, `X-Responder-Token`은 어떤 로그·트레이스에도 남기지 않는다. `CLAUDE.md`는 OpenTelemetry 계측을 적고 있으나 `libs.versions.toml`·`build.gradle.kts`·`application.yaml`에서 OTel 의존이나 에이전트 설정은 찾지 못했다 (미확인: 실제 활성 여부, 헤더 캡처 설정). 켜질 가능성에 대비해 구현 시 점검 항목이다. 접근 로그는 쿼리스트링에 비밀을 넣지 않으므로(헤더 전송) 경로의 `meetId`만 남는다.
 - 계약에 키 재발급·분실 복구 API는 없다. 유실 시 복구 불가가 의도된 동작인지 기획 확인 후 계약에 명시한다 (PRD에서 복구 요구를 찾지 못함, 추정).
 
 ### 1.4 이름 점유와 동시성 (C-8, C-3)
@@ -91,6 +91,7 @@
 - **정규화 키 `name_key`**: NFC 정규화 → 앞뒤 공백 제거 → 연속 공백 1칸 → 소문자(`lowercase(Locale.ROOT)`). 길이 1~20은 UTF-16 길이가 아니라 **코드 포인트 수**로 센다 (이모지 때문). 제어 문자·제로폭 문자·양방향 제어 문자는 거부한다 (이름이 공개 표시되고 OG에도 쓰일 수 있음, 추정).
 - **유일성은 DB가 강제**: `UNIQUE (meet_id, name_key)`. 동시 PUT의 경합은 앱 레벨 선검사로 막을 수 없으므로 유니크 위반을 잡아 `409 name_taken`으로 변환한다 (README §9: 원시 DB 예외가 아니라 도메인 예외, 확인). MySQL 기본 collation의 대소문자·악센트 처리에 의존하지 않기 위해 `name_key`를 **앱이 정규화해 저장**하고 `utf8mb4_bin` 비교를 쓴다.
 - **개명 정책**: 계약은 "최초 PUT이 이름을 점유"만 말한다. 같은 `responderId`가 다른 이름으로 PUT하는 경우를 허용하는지 불명 → 권장: 허용하되 새 이름도 같은 규칙(409) 적용. 기획 확인 필요.
+- **응답 삭제와 `response_count`**: 삭제는 같은 모임 행 락 안에서 실제로 행이 지워졌을 때만 `response_count`를 1 감소시키고 `response_rev`를 +1 한다 (R-03-10 "지우면 자리가 다시 생긴다"). 대상이 없어 멱등 204로 끝나는 경우, 같은 `responderId`의 재PUT·개명(신규 생성이 아님)은 `response_count`를 바꾸지 않는다 (`response_rev`는 내용이 바뀌면 +1).
 - **100명 상한(R-03-10)**: `count → insert`는 경합한다. 권장: 모임 행에 `response_count`를 두고 쓰기 트랜잭션에서 모임 행을 `SELECT ... FOR UPDATE`(또는 `UPDATE meets SET response_count = response_count + 1 WHERE id = ? AND response_count < 100`)로 직렬화한다. 같은 락이 §1.9의 수정/응답 경합과 리비전 증가도 직렬화한다. 한 모임에 쓰기가 최대 수십 건/분 수준이라 핫 로우 문제는 없다 (추정).
 - **`PUT` 상태 코드**: 신규 201, 수정 200이다. 응답 유실 후 재시도하면 같은 내용이라도 200이 온다. 클라이언트는 200/201을 모두 성공으로 취급해야 한다고 계약에 적는다 (DEV-9 자동 재시도와 직결).
 - 응답 삭제(`DELETE responses/{id}`)는 대상이 없어도 모임이 유효하면 204 (멱등, 계약대로). 인증은 총무 키 또는 해당 응답자 토큰 중 하나.
@@ -100,7 +101,7 @@
 - 같은 `cells`(및 `startTime/endTime`)로 다시 PUT하면 **변경 없음**으로 200을 돌려주고 `previous`와 `confirmedAt`을 건드리지 않는다. 다른 값이면 `previous = 현재 확정`, 새 값으로 교체, `confirmedAt` 갱신. 이 규칙이 없으면 재시도가 `previous`를 현재 값으로 덮어써 "시간이 바뀌었어요 (이전: …)"가 사라진다.
 - 확정 취소(`DELETE confirmation`): 확정 상태가 아닐 때의 동작을 명시한다. 권장: 이미 `open`이면 200 + 현재 모임(멱등). 취소 시 `previous`는 비운다.
 - 확정은 현재 응답과 무관하게 허용한다 (총무 재량, 응답 0명이어도 가능한지는 기획 확인 — PRD R-05에 금지 규정을 찾지 못함, 추정).
-- `423 meet_confirmed`는 응답 PUT/DELETE에 적용된다. 응답 **삭제**(총무의 R-03-9)가 확정 상태에서 허용되는지는 계약이 침묵한다. 권장: 총무 키 삭제는 확정 상태에서도 허용, 응답자 본인 삭제는 423.
+- `423 meet_confirmed`는 현재 `putResponse`에만 있다 (확인: openapi `deleteResponse`는 204/403/410). 응답 **삭제**(총무의 R-03-9)가 확정 상태에서 허용되는지는 계약이 침묵한다. 권장: 총무 키 삭제는 확정 상태에서도 허용, 응답자 본인 삭제는 423 → `deleteResponse`에 423 추가 (§1.12).
 - 423은 WebDAV 코드다. 동작에는 문제없으나 프록시/CDN 통과를 배포 시 확인한다 (미확인). 대안 `409` + `code`도 BACKEND-REQUESTS에서 허용돼 있다 (확인).
 
 ### 1.6 410/404와 삭제 (C-4, C-9)
@@ -113,9 +114,14 @@
 
 ### 1.7 ETag / 304 / CORS (C-11, C-12)
 
-- `GET /meets/{id}`는 `X-Admin-Key` 유효 여부에 따라 `viewer`가 달라진다. ETag에 `viewer`를 포함하고 `Vary: X-Admin-Key`를 보내지 않으면 참가자용 304가 총무에게 재사용될 수 있다. 권장: **약한 ETag** `W/"<meetRev>-<viewer>"`.
+- `GET /meets/{id}`는 `X-Admin-Key` 유효 여부에 따라 `viewer`가 달라진다. ETag에 `viewer`를 포함하고 `Vary: X-Admin-Key`를 보내지 않으면 참가자용 304가 총무에게 재사용될 수 있다. 권장: **약한 ETag**, 최종식은 아래 "ETag 최종식".
+- **ETag 최종식 (여기만 정본)**:
+  - `GET /meets/{id}`: `W/"m<meetRev>-r<responseRev>-<status>-<viewer>"` (`status`는 요청 시점 계산값). `lockedDates`가 응답 변화에 따라 바뀌므로 `responseRev` 포함. `meetRev`는 모임 필드 수정·확정·레이아웃 변경마다 +1.
+  - `GET /meets/{id}/responses`: `W/"l<layoutRev>-r<responseRev>"`.
+  - `GET /public/.../summary`: 본문 해시 기반 `version`과 같은 값.
+  - `Vary: X-Admin-Key`를 **보낸다** (같은 URL이 헤더에 따라 `viewer`가 달라지므로. CDN·브라우저 캐시 모두 안전).
 - 모임 상태가 **쓰기 없이** 바뀌는 경우: 마감 시각 도래(`open→closed`, P1), 만료. ETag에 요청 시점의 계산된 `status`를 포함하고, **만료/삭제 판정이 304 판정보다 먼저**여야 한다 (410이 304에 가려지면 안 됨).
-- 응답 목록 ETag는 `ResponseList.updatedAt`(= max(updated_at))으로는 만들 수 없다 — 삭제 시 값이 줄거나 같다. 모임 행에 **`response_rev`**(응답 쓰기·삭제마다 +1)를 두고 `W/"<layoutRev>-<responseRev>"`로 만든다. 304 경로는 모임 행 PK 조회 1회로 끝난다 (응답 테이블을 읽지 않음). `updatedAt` 필드는 표시용으로 유지.
+- 응답 목록 ETag는 `ResponseList.updatedAt`(= max(updated_at))으로는 만들 수 없다 — 삭제 시 값이 줄거나 같다. 모임 행에 **`response_rev`**(응답 쓰기·삭제마다 +1)를 두고 약한 ETag로 만든다 (최종식은 아래). 304 경로는 모임 행 PK 조회 1회로 끝난다 (응답 테이블을 읽지 않음). `updatedAt` 필드는 표시용으로 유지.
 - **CORS(DEV-6: 브라우저 직접 호출)**: `ETag`·`Retry-After`는 CORS 안전 목록 응답 헤더가 아니므로 `Access-Control-Expose-Headers`에 넣어야 JS가 읽는다. `X-Admin-Key`·`X-Responder-Token`·`If-None-Match`는 비단순 요청 헤더라 사전 요청(OPTIONS)을 유발한다 — 특히 `GET /meets/{id}`가 `X-Admin-Key`를 실으면 폴링마다 preflight가 생긴다. `Access-Control-Max-Age`를 두되 브라우저별 상한(Safari 짧음)이 있으므로 폴링 트래픽에 preflight가 섞인다고 가정하고 용량을 잡는다 (추정). 프론트는 `If-None-Match`를 직접 달기보다 브라우저 HTTP 캐시의 조건부 요청(`Cache-Control: no-cache` + ETag)에 맡기는 편이 preflight를 줄인다 — 프론트 협의 사항. 허용 오리진은 설정으로 주입한다 (Vercel 프리뷰 도메인 처리 포함, 사용자 결정).
 - **읽기 복제본 지연**: 기존 서버는 `@Transactional(readOnly=true)`를 읽기 전용 데이터소스로 라우팅한다 (확인: `MoyemapReplicationRoutingDataSource`). 현재 설정은 primary/read-only가 같은 호스트다 (확인: `application.yaml`). 나중에 실제 복제본이 되면 "쓰기 직후 폴링이 옛 상태를 받아 낙관적 UI가 깜빡이는" 문제가 생긴다. meet의 폴링 읽기는 **primary를 쓰도록** 하거나(복제 지연 허용치 확정 전까지) read-only 라우팅을 쓰지 않는 것을 권장한다.
 
@@ -141,18 +147,18 @@
 | 확정 상태 | 이름·마감만 |
 
 - 위반은 `422 validation_failed` 또는 새 코드 `edit_not_allowed`(권장)와 `errors[].field`. 정책 위반과 형식 오류를 프론트가 구분해야 하므로 코드 분리를 권장한다.
-- `expires_at`은 수정 때마다 재계산한다 (마지막 날짜 추가 시 연장).
-- **오류 구분(PRD v1.4 §8.8 요구)**: `422 edit_not_allowed` 하나에 `reason`(enum) 필드를 추가해 사유를 구분한다: `date_has_responses`(응답 있는 날짜/요일 삭제), `time_range_shrink`, `mode_locked`, `confirmed_locked`(확정 상태에서 이름·마감 외 수정), `date_limit_exceeded`(31일), `deadline_out_of_range`. 프론트가 §10.2 "수정 잠김" 문구를 `reason`으로 고른다. 응답 본문에 최신 `Meet`(최신 `lockedDates`)을 같이 실어 재조회 없이 다시 그리게 한다.
-- **화면을 연 사이 새 응답이 들어온 경우**: 별도 토큰 없이 **규칙 기반**으로 거절한다 — 모임 행 락 안에서 현재 상태로 규칙을 재검증하므로 방금 들어온 응답이 있는 날짜를 지우려는 요청은 `date_has_responses`로 거절된다. 다른 항목만 바꾸는 요청까지 일괄 거절할 필요는 없다. 더 엄격하게 하려면 `If-Match`(모임 ETag) 불일치 시 412를 추가할 수 있으나 정상 수정까지 막으므로 권장하지 않는다 (사용자·기획 결정 항목).
-- **마감 상태 전이**: `closed`는 저장 상태가 아니라 `deadline < now`이고 미확정일 때 읽기 시점에 계산한다. 마감을 미래로 바꾸거나 `null`로 해제하면 별도 전이 없이 즉시 `open`이 되어 다시 응답을 받는다 (PRD v1.4 §8.8). 확정 상태는 마감과 무관하게 `confirmed`가 우선. 마감 값 범위는 R-01-8(지금+1시간 ~ 마지막 후보 날짜 23:30, 요일 모드 4주)로 검증한다. ETag에 계산된 `status`가 들어가므로 §1.7과 일관된다.
+- `expires_at`은 수정 때마다 재계산한다 (마지막 날짜 추가 시 연장). 요일 모드는 `last_activity_at`을 갱신하는 **모든 쓰기**(응답 PUT/DELETE, 확정, 수정)에서 `expires_at = last_activity_at + 90일`도 같은 트랜잭션에서 갱신한다 (배치는 `expires_at`만 보므로).
+- **오류 구분(LM-PRD-01 §8.8 요구)**: `422 edit_not_allowed` 하나에 `reason`(enum) 필드를 추가해 사유를 구분한다: `date_has_responses`(응답 있는 날짜/요일 삭제), `time_range_shrink`, `mode_locked`, `confirmed_locked`(확정 상태에서 이름·마감 외 수정), `date_limit_exceeded`(31일), `deadline_out_of_range`. 프론트가 §10.2 "수정 잠김" 문구를 `reason`으로 고른다. 응답 본문에 최신 `Meet`(최신 `lockedDates`)을 같이 실어 재조회 없이 다시 그리게 한다.
+- **화면을 연 사이 새 응답이 들어온 경우**: 별도 토큰 없이 **규칙 기반**으로 거절한다 — 모임 행 락 안에서 현재 상태로 규칙을 재검증하므로 방금 들어온 응답이 있는 날짜를 지우려는 요청은 `date_has_responses`로 거절된다. 다른 항목만 바꾸는 요청까지 일괄 거절할 필요는 없다. 더 엄격하게 하려면 `If-Match`(모임 ETag) 불일치 시 412를 추가할 수 있으나 정상 수정까지 막으므로 권장하지 않는다. LM-PRD-01 §8.8의 "새 응답이 들어온 경우도 서버가 거절"은 위 규칙 기반 거절로 충족된다고 해석했으며, 일괄 거절 의도인지는 기획 확인이 필요하다 (U-13).
+- **마감 상태 전이**: `closed`는 저장 상태가 아니라 `deadline < now`이고 미확정일 때 읽기 시점에 계산한다. 마감을 미래로 바꾸거나 `null`로 해제하면 별도 전이 없이 즉시 `open`이 되어 다시 응답을 받는다 (LM-PRD-01 §8.8). 확정 상태는 마감과 무관하게 `confirmed`가 우선. 마감 값 범위는 R-01-8(지금+1시간 ~ 마지막 후보 날짜 23:30, 요일 모드 4주)로 검증한다. ETag에 계산된 `status`가 들어가므로 §1.7과 일관된다.
 - 수정과 응답 PUT의 경합(응답이 막 칠한 날짜를 총무가 삭제)은 §1.4의 모임 행 락으로 직렬화한다. 락 안에서 규칙을 다시 검증한다.
 - 새로 생긴 칸은 기존 응답자에게 "응답 안 함"(불가)이다. 절대 키 저장(§1.2)이라 별도 마이그레이션이 필요 없다.
 
 **Q-31 `lockedDates` (확인: `lomeone-design/QUESTIONS.md` Q-31)**: 총무에게 날짜별 응답 유무를 알려줘야 한다.
 
 - `Meet`에 `lockedDates: date[]`(날짜/날짜만 모드)와 `lockedWeekdays: Weekday[]`(요일 모드)를 추가한다. Q-31은 날짜만 언급하지만 요일 모드도 "추가만" 규칙이라 같은 필요가 있다 (R-01-9).
-- 정의 (PRD v1.4 §8.8로 확정, 확인: `origin/docs/prd-v1-4`): 날짜+시간 모드는 그 날짜에 칠한 칸이 1개 이상인 응답이 있는 날짜, 날짜만 모드는 돼요·애매를 고른 응답자가 1명 이상인 날짜. 0칸 응답만 있는 날짜는 잠그지 않는다.
-- **노출 범위 권장: 총무 전용으로 제한하지 않고 모든 viewer에게 내려준다.** (PRD v1.4 §8.8은 "총무 키가 유효할 때만"을 제안했고 openapi는 "총무 전용 필드 없음" 원칙이라 충돌 — 판단 결과.)
+- 정의 (LM-PRD-01 §8.8로 확정, 확인: LM-PRD-01 §8.8, `lomeone-prd` `origin/main`): 날짜+시간 모드는 그 날짜에 칠한 칸이 1개 이상인 응답이 있는 날짜, 날짜만 모드는 돼요·애매를 고른 응답자가 1명 이상인 날짜. 0칸 응답만 있는 날짜는 잠그지 않는다.
+- **노출 범위 권장 (PRD 제안과 다름, 공지 필요 U-14): 총무 전용으로 제한하지 않고 모든 viewer에게 내려준다.** (LM-PRD-01 §8.8은 "총무 키가 유효할 때만"을 제안했고 openapi는 "총무 전용 필드 없음" 원칙이라 충돌 — 판단 결과.)
   - 보안: 잠금 정보는 공개 응답 목록(R-04-7: 이름·가능 시간 공개)에서 누구나 계산할 수 있는 파생값이라 숨겨 얻는 보호가 없다 (확인: PRD R-04-7, openapi `GET responses` 무인증).
   - 구현: 전용 분기가 없으면 본문이 viewer 외에는 동일해 ETag·캐시·테스트가 단순하다. 키 검증 결과에 따라 필드 유무가 갈리는 코드 경로가 사라진다. 계산 비용은 200 응답일 때만 응답 100행 이하를 훑는 정도다 (304 경로는 영향 없음).
   - 따라서 openapi의 "총무 전용 필드 없음" 원칙을 유지하며, 필드 이름은 `lockedDates`/`lockedWeekdays`를 제안한다 (이름은 협의).
@@ -163,7 +169,7 @@
 ### 1.10 기타 모호함 (C-5, C-15, C-16, C-17)
 
 - **`Mode`와 종일(C-5)**: `date_only`는 날짜+종일, `weekday`는 `timeStart/End` 사용(스키마의 `timeEnd` 설명이 `mode=datetime|weekday에서만`). 요일 + 종일(날짜만 정하기의 요일 버전)이 가능한지 PRD R-01-2/R-01-4가 직접 말하지 않는다. 가능하다면 `Mode` 승격 방식이 모자란다 → `dayKind(date|weekday)` × `timeKind(slots|allday)` 분리를 기획과 확인한다.
-- **404/400 누락(C-15)**: `listResponses`, `putResponse`, `confirmMeet`, `cancelConfirmation`, `deleteResponse`에 404가 없다. 잘못된 JSON·타입 오류용 400도 없다. 모든 `{meetId}` 경로에 404, 본문 파싱 오류에 400 `validation_failed`를 추가한다.
+- **404/400 누락(C-15)**: `listResponses`, `putResponse`, `confirmMeet`, `cancelConfirmation`, `deleteResponse`, `deleteMeet`에 404가 없다. 잘못된 JSON·타입 오류용 400도 없다. 모든 `{meetId}` 경로에 404, 본문 파싱 오류에 400 `validation_failed`를 추가한다.
 - **`MeetId` 패턴**: `^[0-9A-Za-z]{10}$` 형식 위반(예: 11자)은 404가 아니라 422인지 404인지 불명. 권장: 열거 시도와 구분하지 않고 **404**로 통일(형식 오류도 "없음").
 - **과거 날짜**: `dates`에 과거 날짜를 허용하는지 불명. 전부 과거(90일 초과)이면 즉시 만료된다. 권장: 모임 시간대 기준 오늘 이전 날짜는 422.
 - **`expiresAt` 정의 불일치**: BACKEND-REQUESTS는 "마지막 날짜/확정일 + 90일"이라 쓰고 PRD F-20은 "마지막 날짜 + 90일, 요일 모드는 마지막 활동일 + 90일"이다 (확인). 확정 날짜는 후보 안이라 같은 값이라고 PRD가 설명한다. **PRD를 따른다**(D-3은 법률 검토 전 잠정값이라 변경 가능하게 상수로 둔다).
@@ -189,10 +195,10 @@
 ### 1.12 계약 수정 요청 요약 (프론트·기획에 전달)
 
 프론트(OpenAPI v0.2 요청):
-1. `Meet.layoutRev` 추가, `PutResponseRequest`·`Confirmation` PUT에 `layoutRev` 필수, `409 layout_changed` 코드 추가 (§1.2).
+1. `Meet.layoutRev`와 `ResponseList.layoutRev` 추가(같은 쌍만 조합), `PutResponseRequest`·`Confirmation` PUT에 `layoutRev` 필수, `409 layout_changed` 코드 추가 (§1.2).
 2. `PATCH /meets/{meetId}` 추가 + `422 edit_not_allowed`에 `reason` enum(`date_has_responses` 등, §1.9) + 오류 본문에 최신 `Meet` 포함. 마감 해제/연장으로 `closed→open` 복귀는 별도 API 없이 PATCH로.
-3. `Meet.lockedDates[]`, `Meet.lockedWeekdays[]` 추가 (Q-31, PRD v1.4 §8.8). **모든 viewer에게 내려줌**(총무 전용 아님, §1.9 근거).
-4. `Problem.code`에 `meet_full`(409), `layout_changed`(409), `edit_not_allowed`(422) 추가. 모든 `{meetId}` 경로에 404, 본문 오류 400 추가.
+3. `Meet.lockedDates[]`, `Meet.lockedWeekdays[]` 추가 (Q-31, LM-PRD-01 §8.8). **모든 viewer에게 내려줌**(총무 전용 아님, §1.9 근거).
+4. `Problem.code`에 `meet_full`(409), `layout_changed`(409), `edit_not_allowed`(422) 추가. 모든 `{meetId}` 경로에 404(`deleteMeet` 포함), 본문 오류 400 추가. `deleteResponse`에 423 `meet_confirmed`(응답자 본인 삭제용) 추가. `Meet.layoutChangedAt`을 추가해 R-01-9 "새 날짜가 추가됐어요" 재방문 판정에 쓰게 한다 (응답자의 마지막 `updatedAt`과 비교).
 5. `responderToken` 보안 스킴에 pattern 명시. 슬롯 배열 검증 규칙·확정 셀 허용 조합표·`PUT` 200/201 둘 다 성공 취급·삭제 재시도 410 `deleted` 성공 취급을 설명에 명문화.
 6. `MeetSummary` 설명을 스키마에 맞게 수정, `version` 정의 변경. `ResponseList` 정렬 명시.
 7. CORS 노출 헤더(`ETag`, `Retry-After`), 폴링 시 브라우저 캐시 의존(직접 `If-None-Match` 지양) 협의.
@@ -203,6 +209,7 @@
 3. ~~빈 응답이 날짜를 잠그는지~~ → v1.4에서 확정(잠그지 않음). 새 확인 사항: 화면을 연 사이 응답이 들어온 경우 "규칙 기반 거절"로 충분한지 (§1.9).
 4. 응답 0명 모임 확정 허용 여부, 확정 상태에서 총무의 응답 삭제 허용 여부 (§1.5).
 5. 과거 날짜 허용, 90일 기산 기준(확정일 문구 정리), `source` 필드 저장의 SC-09 적합성.
+6. 총무 키 분실 시 복구 불가가 의도인지 (§1.3). `lockedDates`를 모든 viewer에게 내리는 점 공지 (U-14). 규칙 기반 거절 해석 확인 (U-13).
 
 ---
 
@@ -215,7 +222,7 @@
 - **제품별 DB 분리**: 제품마다 `DataSourceConfig`(`infrastructure/.../<product>/config/`)가 Primary/ReadOnly 데이터소스, EntityManagerFactory, TransactionManager를 따로 만든다. 설정 키는 `texhol.database.datasource.*`, `moyemap.database.datasource.*`, 자격 증명은 Secrets Manager(`prod/texhol-db-credentials`, `prod/moyemap-db-credentials`). 같은 MySQL 호스트에 DB 이름만 다르다 (`application.yaml`).
 - **서비스 패턴**: 유스케이스마다 클래스 1개 + `operator fun invoke` (`GetVenue.kt` 등), `@MoyemapTransactional(readOnly = true)`, kotlin-logging, 도메인 예외는 eunoia `EunioaException` + `ErrorCode(code, ExceptionCategory)`.
 - **API 계층**: Netflix DGS GraphQL만 있다 (`api/.../texhol/graphql`, `moyemap/graphql`). `@RestController`는 없다 (소스 검색 결과). `spring-boot-starter-web`, springdoc, actuator, `eunoia-spring-web` 의존은 있다 (`api/build.gradle.kts`). `README.md` §6은 "REST가 더 적합하면 추후 추가 가능"이라고 허용한다. (`CLAUDE.md`가 말하는 `texhol/rest/api/` 디렉터리는 실제 트리에 없다 — 이것도 문서 드리프트.)
-- **스키마 관리**: `ddl-auto: validate`(`application.yaml`, `DataSourceConfig`의 `hbm2ddl.auto`). 마이그레이션 도구(Flyway·Liquibase)는 레포에 없다. `README.md` §3이 "수동으로 관리하는 DDL"을 언급한다. → **DDL은 사람이 먼저 적용해야 하고, 적용 전에는 서버가 기동하지 않는다.**
+- **스키마 관리**: `ddl-auto: validate`(`application.yaml`, `DataSourceConfig`의 `hbm2ddl.auto`). **주의: meet 엔티티가 들어가면 meet DDL이 적용되지 않은 환경에서는 서버 전체(texhol·moyemap 포함)가 기동에 실패한다 (검증은 meet EMF 생성 시 실패. 추정). 환경별 DDL 선적용이 배포 선행 조건이다 (U-3).** 마이그레이션 도구(Flyway·Liquibase)는 레포에 없다. `README.md` §3이 "수동으로 관리하는 DDL"을 언급한다. → **DDL은 사람이 먼저 적용해야 하고, 적용 전에는 서버가 기동하지 않는다.**
 - 보안: Spring Security 의존이 없다. JWT·역할 기반 인가는 `CONTEXT.md` 계획 항목이다.
 - 배포: Jib으로 `api` 모듈 이미지 1개를 ECR에 푸시, 환경은 `dev/stg/prod` 태그별 워크플로 (`.github/workflows/`). 버전은 git 해시.
 - 시간: `AuditEntity`는 `LocalDateTime.now()`를 쓴다 (`domain/.../common/entity/AuditEntity.kt`). 시간대 정보가 없다.
@@ -345,7 +352,7 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
   2. `DELETE FROM meet_responses WHERE meet_id IN (:ids)`
   3. `INSERT ... meet_tombstones (reason=expired)` (이미 있으면 무시)
   4. `DELETE FROM meets WHERE id IN (:ids)`
-  청크가 비면 종료. 처리 건수·지연(`now - 가장 오래된 expires_at`)을 Micrometer 지표로 남겨 SC-10 모니터링에 쓴다 (기존 Prometheus/Micrometer, 확인).
+  청크가 비면 종료. 처리 건수·지연(`now - 가장 오래된 expires_at`)을 Micrometer 지표로 남겨 SC-10 모니터링에 쓴다 (확인: actuator·`dgs-micrometer` 의존은 있음. Prometheus registry는 없음 — 노출 방식은 (미확인), 구현 시 확인).
 - **다중 인스턴스 안전성**: 삭제가 멱등이라 동시에 돌아도 데이터가 틀어지지는 않는다. 다만 같은 행을 두고 대기·데드락이 생길 수 있으므로 (a) 선택 쿼리에 `FOR UPDATE SKIP LOCKED`(MySQL 8+) 사용, 또는 (b) ShedLock 같은 분산 락 도입, 또는 (c) 외부 스케줄러(EventBridge → 단발 태스크)로 단일 실행. 시작은 (a)를 권장(의존성 추가 없음). 선택은 사용자 결정에 올린다.
 - 시계는 `Clock` 빈을 주입해 테스트한다. 만료 시각: 날짜 모드는 마지막 날짜의 모임 시간대 기준 다음 날 00:00 + 90일을 UTC로 변환(제안, 기획 확인 포함), 요일 모드는 `last_activity_at` + 90일. `last_activity_at`은 응답 쓰기·확정·수정 시 갱신.
 - 개인정보 관점의 남는 사본(RDS 자동 백업, 바이너리 로그, 접근 로그의 IP)은 "자동 삭제" 문구와 맞아야 한다. 보관 기간 설정은 (미확인)이며 D-3 법률 검토 대상이다 → 사용자 결정에 올린다.
@@ -387,6 +394,8 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 | U-7 | CORS 허용 오리진(프로덕션·Vercel 프리뷰), API 기본 경로/도메인(`/v1`, 서버 URL — 계약의 `api.example.invalid` 교체) | 설정 주입 | |
 | U-8 | 만료 배치 실행 주체: 앱 `@Scheduled` + `SKIP LOCKED` / 분산 락(ShedLock) / 외부 스케줄러 | 앱 `@Scheduled` + `SKIP LOCKED` | |
 | U-9 | 새 의존성 허용: Testcontainers(MySQL), (선택) Bucket4j, ShedLock | Testcontainers만 | |
-| U-10 | 기획·프론트 확인 요청(§1.12)에 대한 답: 요일+종일, 개명 허용, 0명 확정, 과거 날짜, 90일 기산 기준 | — | 사용자가 기획에 전달하거나 직접 답 |
+| U-13 | 수정 API 거절 방식: 규칙 기반(권장) vs `If-Match` 일괄 거절. LM-PRD-01 §8.8 "새 응답이 들어온 경우도 거절"의 의도 확인 | 규칙 기반 | 기획 확인 |
+| U-14 | `lockedDates`/`lockedWeekdays`를 모든 viewer에게 내림(PRD 제안은 총무 키 유효 시만) — 기획·프론트에 공지 | 모든 viewer | §1.9 근거 |
+| U-10 | 기획·프론트 확인 요청(§1.12)에 대한 답: 요일+종일, 개명 허용, 0명 확정, 과거 날짜, 90일 기산 기준, 확정 상태 총무의 응답 삭제 허용, `source`와 SC-09 적합성, 총무 키 분실 시 복구 불가가 의도인지 | — | 사용자가 기획에 전달하거나 직접 답 |
 | U-11 | `POST /meets` 멱등 키(`Idempotency-Key`) 도입 여부 | P2로 미룸 | 총무 키 유실 방지 |
 | U-12 | 이 문서의 위치와 이후 PRD 성격 문서의 위치(`documentation/` vs 루트 `MEET.md`) | `documentation/` 유지 | 기존 관례 없음 |

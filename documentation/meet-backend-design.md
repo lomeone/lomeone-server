@@ -382,6 +382,16 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 
 ---
 
+### 5.1 M-1 구현에서 달라진 점
+
+- **오류 매핑**: eunoia `ExceptionCategory`가 410·423·429를 표현하는지 확인할 수 없어, meet은 `MeetException` + `MeetErrorCode`와 전용 problem+json 어드바이스를 쓴다 (§4.1).
+- **데이터소스**: 읽기 전용 라우팅 없이 primary 하나만 둔다 (§1.7 권장안).
+- **JSON 컬럼 대신 문자열**: `candidate_days`·`confirmation*`은 VARCHAR, `availability`는 TEXT에 JSON 문자열로 저장한다. SQL에서 JSON 내부를 조회하지 않는다.
+- **ID 컬럼 collation**: `ascii_bin`. 기본 collation은 base62 ID의 대소문자를 구분하지 않는다.
+- **DDL**: `schema/meet_ddl.sql`. DB 선택(기존 MySQL)은 사용자의 명시적 확정 전 가정이다.
+
+---
+
 ## 6. 사용자 결정이 필요한 항목
 
 | # | 결정 | 권장 | 비고 |

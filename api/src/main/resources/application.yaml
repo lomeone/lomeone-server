@@ -58,6 +58,19 @@ moyemap:
         database-name: moyemap
         driver-class-name: com.mysql.cj.jdbc.Driver
 
+meet:
+  database:
+    datasource:
+      primary:
+        secret-id: prod/meet-db-credentials
+        hostname: 132.226.227.63
+        port: 3306
+        database-name: meet
+        driver-class-name: com.mysql.cj.jdbc.Driver
+  cors:
+    # 비어 있으면 교차 출처 요청을 허용하지 않는다. 프론트 도메인이 정해지면 넣는다.
+    allowed-origins: []
+
 logging:
   level:
     root: INFO

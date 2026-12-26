@@ -47,7 +47,7 @@ class SlotGrid private constructor(
         /**
          * 날짜+시간 모드와 요일 모드.
          *
-         * @param days 전송 인덱스의 기준 순서. 날짜는 오름차순, 요일은 모임에 저장된 `weekdays[]` 순서.
+         * @param days 전송 인덱스의 기준 순서. 날짜는 오름차순, 요일은 월→일 순(계약의 `weekdays[]` 순서).
          * @param startMinute 자정 기준 분. 30분 단위.
          * @param endMinute 자정 기준 분. 30분 단위이며 1440(24:00)까지.
          */
@@ -75,6 +75,8 @@ class SlotGrid private constructor(
             val dates = days.filterIsInstance<DayKey.OfDate>().map { it.date }
             require(dates.isEmpty() || dates.size == days.size) { "cannot mix dates and weekdays" }
             require(dates == dates.sorted()) { "dates must be ascending" }
+            val weekdays = days.filterIsInstance<DayKey.OfWeekday>().map { it.dayOfWeek }
+            require(weekdays == weekdays.sorted()) { "weekdays must be ordered from monday to sunday" }
         }
     }
 }

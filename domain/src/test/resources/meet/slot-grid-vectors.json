@@ -26,15 +26,15 @@
       ]
     },
     {
-      "name": "weekday 19:00~21:00, 저장 순서대로",
-      "days": ["wed", "mon"],
+      "name": "weekday 19:00~21:00, 월→일 순",
+      "days": ["mon", "wed"],
       "timeStart": "19:00",
       "timeEnd": "21:00",
       "slotsPerDay": 4,
       "cells": [
-        { "cell": 0, "day": "wed", "slotOfDay": 38 },
-        { "cell": 4, "day": "mon", "slotOfDay": 38 },
-        { "cell": 7, "day": "mon", "slotOfDay": 41 }
+        { "cell": 0, "day": "mon", "slotOfDay": 38 },
+        { "cell": 4, "day": "wed", "slotOfDay": 38 },
+        { "cell": 7, "day": "wed", "slotOfDay": 41 }
       ]
     },
     {

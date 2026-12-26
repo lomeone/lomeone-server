@@ -111,7 +111,8 @@ class SlotGridTest : FreeSpec({
                 emptyList(),
                 listOf(day("2026-12-25"), day("2026-12-25")),
                 listOf(day("2026-12-26"), day("2026-12-25")),
-                listOf(day("2026-12-25"), day("mon"))
+                listOf(day("2026-12-25"), day("mon")),
+                listOf(day("wed"), day("mon"))
             ).forEach {
                 shouldThrow<IllegalArgumentException> { SlotGrid.timed(it, 600, 660) }
             }

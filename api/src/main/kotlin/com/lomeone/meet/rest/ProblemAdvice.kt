@@ -1,5 +1,6 @@
 package com.lomeone.meet.rest
 
+import com.lomeone.meet.common.ConditionalOnMeetEnabled
 import com.lomeone.meet.exception.MeetErrorCode
 import com.lomeone.meet.exception.MeetException
 import org.springframework.core.Ordered
@@ -18,6 +19,7 @@ import java.net.URI
  * meet REST 컨트롤러의 오류를 RFC 9457 problem+json + `code`로 바꾼다.
  * 다른 제품에 영향을 주지 않도록 meet 패키지에만 적용하고, 전역 핸들러가 있어도 먼저 처리한다.
  */
+@ConditionalOnMeetEnabled
 @RestControllerAdvice(basePackages = ["com.lomeone.meet"])
 @Order(Ordered.HIGHEST_PRECEDENCE)
 class ProblemAdvice {

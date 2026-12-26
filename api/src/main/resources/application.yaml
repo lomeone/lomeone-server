@@ -59,6 +59,8 @@ moyemap:
         driver-class-name: com.mysql.cj.jdbc.Driver
 
 meet:
+  # 기본 꺼짐. meet DB·시크릿·DDL을 준비한 환경에서만 MEET_ENABLED=true로 켠다.
+  enabled: false
   database:
     datasource:
       primary:

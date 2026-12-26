@@ -1,6 +1,7 @@
 package com.lomeone.meet.config
 
 import com.lomeone.eunoia.security.secret.SecretRegistry
+import com.lomeone.meet.common.ConditionalOnMeetEnabled
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -24,6 +25,7 @@ import javax.sql.DataSource
  * meet 전용 데이터소스. 폴링 읽기가 복제 지연을 받지 않도록 읽기 전용 라우팅 없이 primary만 쓴다
  * (meet-backend-design §1.7).
  */
+@ConditionalOnMeetEnabled
 @Configuration("meetDataSourceConfig")
 @ConfigurationProperties(prefix = "meet.database.datasource")
 @EnableJpaRepositories(

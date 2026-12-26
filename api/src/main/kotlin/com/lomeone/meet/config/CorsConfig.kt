@@ -1,5 +1,6 @@
 package com.lomeone.meet.config
 
+import com.lomeone.meet.common.ConditionalOnMeetEnabled
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Configuration
@@ -11,6 +12,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer
 @ConfigurationProperties("meet.cors")
 data class MeetCorsProperties(val allowedOrigins: List<String> = emptyList())
 
+@ConditionalOnMeetEnabled
 @Configuration
 @EnableConfigurationProperties(MeetCorsProperties::class)
 class CorsConfig(private val properties: MeetCorsProperties) : WebMvcConfigurer {

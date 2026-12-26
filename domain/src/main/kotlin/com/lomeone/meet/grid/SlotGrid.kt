@@ -47,7 +47,7 @@ class SlotGrid private constructor(
         /**
          * 날짜+시간 모드와 요일 모드.
          *
-         * @param days 전송 인덱스의 기준 순서. 날짜는 오름차순, 요일은 월→일 순(계약의 `weekdays[]` 순서).
+         * @param days 전송 인덱스의 기준 순서. 날짜는 오름차순, 요일은 월→일 순(설계 §4.2 정렬 저장. 계약 v0.2에 반영 예정).
          * @param startMinute 자정 기준 분. 30분 단위.
          * @param endMinute 자정 기준 분. 30분 단위이며 1440(24:00)까지.
          */

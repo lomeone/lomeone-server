@@ -36,7 +36,9 @@ class MeetDisabledContextTest : FreeSpec({
         names shouldContain "com.lomeone.meet.config.CorsConfig"
         names shouldContain "com.lomeone.meet.rest.ProblemAdvice"
         names shouldContain "com.lomeone.meet.rest.MeetController"
+        names shouldContain "com.lomeone.meet.rest.MeetResponseController"
         names shouldContain "com.lomeone.meet.service.CreateMeet"
+        names shouldContain "com.lomeone.meet.service.PutMeetResponse"
     }
 
     listOf(emptyArray(), arrayOf("meet.enabled=false")).forEach { properties ->

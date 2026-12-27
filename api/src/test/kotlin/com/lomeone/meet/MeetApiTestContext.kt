@@ -2,6 +2,7 @@ package com.lomeone.meet
 
 import com.lomeone.meet.config.MeetJpaProperties
 import com.lomeone.meet.rest.MeetController
+import com.lomeone.meet.rest.MeetResponseController
 import com.lomeone.meet.rest.ProblemAdvice
 import com.zaxxer.hikari.HikariDataSource
 import jakarta.persistence.EntityManagerFactory
@@ -57,7 +58,7 @@ class MutableClock(var now: Instant) : Clock() {
     transactionManagerRef = "meetTransactionManager"
 )
 @ComponentScan("com.lomeone.meet.service")
-@Import(MeetController::class, ProblemAdvice::class)
+@Import(MeetController::class, MeetResponseController::class, ProblemAdvice::class)
 class MeetApiTestConfig {
     private val externalUrl = System.getenv("MEET_TEST_JDBC_URL")
 

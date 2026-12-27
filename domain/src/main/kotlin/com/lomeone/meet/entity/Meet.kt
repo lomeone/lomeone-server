@@ -117,4 +117,17 @@ class Meet(
     @Column(secondPrecision = 3, nullable = false)
     var updatedAt: Instant = createdAt
         protected set
+
+    /**
+     * 응답이 생기거나 바뀌거나 지워졌다. 모임 행을 잠근 채로 부른다.
+     *
+     * @param countDelta 응답 수의 변화 (신규 1, 수정 0, 삭제 -1)
+     * @param extendedExpiresAt 활동이 만료를 미루는 모드(요일)만 넘긴다.
+     */
+    fun recordResponseChange(countDelta: Int, now: Instant, extendedExpiresAt: Instant?) {
+        responseCount += countDelta
+        responseRev += 1
+        lastActivityAt = now
+        extendedExpiresAt?.let { expiresAt = it }
+    }
 }

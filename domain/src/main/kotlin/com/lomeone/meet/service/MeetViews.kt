@@ -8,6 +8,7 @@ import com.lomeone.meet.entity.MeetResponse
 import com.lomeone.meet.grid.DayKey
 import com.lomeone.meet.grid.SlotGrid
 import java.time.Instant
+import java.util.UUID
 
 enum class Viewer {
     PARTICIPANT,
@@ -21,6 +22,29 @@ data class ConfirmationView(
     val previousCells: List<Int>?,
     val confirmedAt: Instant
 )
+
+data class ResponseView(
+    val id: UUID,
+    val name: String,
+    val yes: List<Int>,
+    val maybe: List<Int>,
+    val createdAt: Instant,
+    val updatedAt: Instant
+) {
+    companion object {
+        fun of(response: MeetResponse, grid: SlotGrid): ResponseView {
+            val availability = Availability.decode(response.availability)
+            return ResponseView(
+                id = response.id,
+                name = response.name,
+                yes = grid.cellsOf(availability.yes),
+                maybe = grid.cellsOf(availability.maybe),
+                createdAt = response.createdAt,
+                updatedAt = response.updatedAt
+            )
+        }
+    }
+}
 
 /** 계약의 `Meet`. 칸 인덱스는 현재 레이아웃 기준이다. */
 data class MeetView(

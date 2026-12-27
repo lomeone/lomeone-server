@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import com.lomeone.meet.grid.SlotKey.Companion.SLOT_MINUTES
 import com.lomeone.meet.service.CreateMeetResult
 import com.lomeone.meet.service.MeetView
+import com.lomeone.meet.service.ResponseListView
+import com.lomeone.meet.service.ResponseView
 
 private fun timeOf(minute: Int): String = "%02d:%02d".format(minute / 60, minute % 60)
 
@@ -71,5 +73,35 @@ data class MeetDto(
 data class CreateMeetResponseDto(val meet: MeetDto, val adminKey: String) {
     companion object {
         fun from(result: CreateMeetResult) = CreateMeetResponseDto(MeetDto.from(result.meet), result.adminKey)
+    }
+}
+
+data class AvailabilityDto(
+    val yes: List<Int>,
+    @get:JsonInclude(JsonInclude.Include.NON_EMPTY) val maybe: List<Int>
+)
+
+data class ResponseDto(
+    val id: String,
+    val name: String,
+    val availability: AvailabilityDto,
+    val createdAt: String,
+    val updatedAt: String
+) {
+    companion object {
+        fun from(view: ResponseView) = ResponseDto(
+            id = view.id.toString(),
+            name = view.name,
+            availability = AvailabilityDto(view.yes, view.maybe),
+            createdAt = view.createdAt.toString(),
+            updatedAt = view.updatedAt.toString()
+        )
+    }
+}
+
+data class ResponseListDto(val layoutRev: Int, val responses: List<ResponseDto>, val updatedAt: String) {
+    companion object {
+        fun from(view: ResponseListView) =
+            ResponseListDto(view.layoutRev, view.responses.map(ResponseDto::from), view.updatedAt.toString())
     }
 }

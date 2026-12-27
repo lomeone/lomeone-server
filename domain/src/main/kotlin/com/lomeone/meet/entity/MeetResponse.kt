@@ -66,4 +66,11 @@ class MeetResponse(
     @Column(secondPrecision = 3, nullable = false)
     var updatedAt: Instant = createdAt
         protected set
+
+    fun replace(name: String, nameKey: String, availability: String, now: Instant) {
+        this.name = name
+        this.nameKey = nameKey
+        this.availability = availability
+        this.updatedAt = now
+    }
 }

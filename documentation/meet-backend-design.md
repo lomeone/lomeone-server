@@ -399,6 +399,13 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 - **시간대**: IANA 이름만 받는다 (`+09:00` 같은 오프셋은 422).
 - **테스트**: 컨트롤러부터 DB까지 H2로 돌린다. H2는 VARCHAR를 UTF-16 단위로 세므로 이모지 길이 경계는 MySQL에서만 확인한다 (`MEET_TEST_JDBC_URL`).
 
+### 5.3 M-4 구현 (응답)
+
+- **검사 순서**는 계약 `putResponse` 그대로다. 이름 처리 순서(금지 문자 → NFC → JS 공백 trim·압축, 비교 키는 ZWJ를 먼저 제거)와 요일 월→일 순도 계약을 따른다. 짝 없는 서로게이트는 저장할 수 없어 422다.
+- **직렬화**: 응답 쓰기·삭제는 모임 행을 `SELECT ... FOR UPDATE`로 잠근 뒤 이름 중복·100명 상한을 검사한다. `uk_meet_responses_name`은 안전망이다.
+- **`availability` 저장**: §4.2의 `{dayKey: {yes, maybe}}` 48비트 마스크 JSON.
+- 내용이 같은 재PUT은 `updatedAt`·ETag를 바꾸지 않는다.
+
 ---
 
 ## 6. 사용자 결정이 필요한 항목

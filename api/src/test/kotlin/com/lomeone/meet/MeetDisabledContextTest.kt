@@ -35,6 +35,8 @@ class MeetDisabledContextTest : FreeSpec({
         names shouldContain "com.lomeone.meet.config.DataSourceConfig"
         names shouldContain "com.lomeone.meet.config.CorsConfig"
         names shouldContain "com.lomeone.meet.rest.ProblemAdvice"
+        names shouldContain "com.lomeone.meet.rest.MeetController"
+        names shouldContain "com.lomeone.meet.service.CreateMeet"
     }
 
     listOf(emptyArray(), arrayOf("meet.enabled=false")).forEach { properties ->
@@ -46,9 +48,9 @@ class MeetDisabledContextTest : FreeSpec({
         }
     }
 
-    "켜면 meet 데이터소스 설정이 빈 생성을 시도한다" {
+    "켜면 meet 빈 생성을 시도한다" {
         runner.withPropertyValues("meet.enabled=true").run { context ->
-            context.startupFailure.shouldNotBeNull().stackTraceToString() shouldContain "com.lomeone.meet.config.DataSourceConfig"
+            context.startupFailure.shouldNotBeNull().stackTraceToString() shouldContain "com.lomeone.meet."
         }
     }
 })

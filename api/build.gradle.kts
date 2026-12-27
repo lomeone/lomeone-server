@@ -25,6 +25,9 @@ dependencies {
 
     // Eunoia
     implementation(libs.eunoia.spring.web)
+
+    // meet API 통합 테스트가 JPA 구성을 직접 만든다
+    testImplementation(libs.spring.boot.starter.data.jpa)
 }
 
 tasks.bootJar { enabled = true }

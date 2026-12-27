@@ -25,10 +25,10 @@ import java.net.URI
 class ProblemAdvice {
     @ExceptionHandler(MeetException::class)
     fun handle(exception: MeetException): ResponseEntity<ProblemDetail> {
-        val problem = problem(exception.errorCode, exception.errorCode.status, exception.detail)
+        val problem = problem(exception.errorCode, exception.status, exception.detail)
         if (exception.fieldErrors.isNotEmpty()) problem.setProperty("errors", exception.fieldErrors)
         exception.reason?.let { problem.setProperty("reason", it.code) }
-        exception.currentMeet?.let { problem.setProperty("meet", it) }
+        exception.currentMeet?.let { problem.setProperty("meet", MeetDto.from(it)) }
         return response(problem)
     }
 

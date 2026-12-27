@@ -391,6 +391,14 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 - **ID 컬럼 collation**: `ascii_bin`. 기본 collation은 base62 ID의 대소문자를 구분하지 않는다.
 - **DDL**: `schema/meet_ddl.sql`. DB 선택(기존 MySQL)은 사용자의 명시적 확정 전 가정이다.
 
+### 5.2 M-3 구현 (생성·조회)
+
+- **계약 v0.2 기준.** 검사 순서·값 규칙은 계약을 따르고, 계약이 말하지 않는 부분은 프론트 목(`lomeone/packages/mocks`)에 맞췄다.
+- **본문 검사**: DTO 바인딩 대신 JSON 트리를 직접 검사한다. JSON·타입 오류는 400, 값 규칙 위반은 422. 본문 상한 64KB(넘으면 400, 계약에 413이 없다). 경로·헤더는 문자열로 받아 형식 오류도 problem+json으로 나간다.
+- **목과 다른 점**: 마감 상한은 마지막 후보 날짜의 **23:30**(모임 시간대, §1.9)이다. 목은 그 날짜 안이면 받는다. 날짜 모드 만료는 모임 시간대 기준(§4.4)이고 목은 UTC 기준이다. 9000년 이후 날짜는 422 (`DATETIME` 범위).
+- **시간대**: IANA 이름만 받는다 (`+09:00` 같은 오프셋은 422).
+- **테스트**: 컨트롤러부터 DB까지 H2로 돌린다. H2는 VARCHAR를 UTF-16 단위로 세므로 이모지 길이 경계는 MySQL에서만 확인한다 (`MEET_TEST_JDBC_URL`).
+
 ---
 
 ## 6. 사용자 결정이 필요한 항목

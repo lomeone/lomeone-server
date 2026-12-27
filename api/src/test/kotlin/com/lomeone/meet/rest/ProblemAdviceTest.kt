@@ -3,6 +3,11 @@ package com.lomeone.meet.rest
 import com.lomeone.meet.exception.EditRejectReason
 import com.lomeone.meet.exception.MeetErrorCode
 import com.lomeone.meet.exception.MeetException
+import com.lomeone.meet.entity.Meet
+import com.lomeone.meet.entity.MeetMode
+import com.lomeone.meet.service.MeetView
+import com.lomeone.meet.service.Viewer
+import java.time.Instant
 import io.kotest.core.spec.style.FreeSpec
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.get
@@ -13,6 +18,11 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
+
+private fun sampleMeet() = Meet(
+    "abcdefghij", "t", MeetMode.DATE_ONLY, "[\"2026-12-30\"]", null, null, "Asia/Seoul", null, ByteArray(32), null,
+    Instant.parse("2027-03-31T00:00:00Z"), Instant.parse("2026-12-27T00:00:00Z")
+)
 
 @RestController
 class FailingController {
@@ -26,7 +36,7 @@ class FailingController {
         errorCode = MeetErrorCode.EDIT_NOT_ALLOWED,
         fieldErrors = listOf(MeetException.FieldError("dates", "has responses")),
         reason = EditRejectReason.DATE_HAS_RESPONSES,
-        currentMeet = mapOf("id" to "abcdefghij")
+        currentMeet = MeetView.of(sampleMeet(), emptyList(), Viewer.ADMIN, Instant.parse("2026-12-27T00:00:00Z"))
     )
 
     @PostMapping("/test/body")

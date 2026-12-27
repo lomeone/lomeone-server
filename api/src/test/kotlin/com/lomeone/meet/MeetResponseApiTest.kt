@@ -17,6 +17,8 @@ import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 private val mapper = JsonMapper.builder().build()
 private val token = "a".repeat(22)
@@ -194,6 +196,13 @@ class MeetResponseApiTest : FreeSpec({
                 reply.body!!["errors"][0]["field"].asString() shouldBe field
             }
             submit(id, "not-a-uuid").body!!["errors"][0]["field"].asString() shouldBe "responderId"
+        }
+
+        "긴 공백이 든 이름도 바로 처리한다" {
+            val (id) = create()
+            val name = "a" + " ".repeat(60_000) + "b"
+            val elapsed = measureTime { submit(id, UUID.randomUUID(), put(name = name)).body!!["name"].asString() shouldBe "a b" }
+            (elapsed < 2.seconds) shouldBe true
         }
 
         "yes와 maybe는 겹칠 수 없다" {

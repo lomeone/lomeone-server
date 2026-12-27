@@ -222,7 +222,7 @@
 - **제품별 DB 분리**: 제품마다 `DataSourceConfig`(`infrastructure/.../<product>/config/`)가 Primary/ReadOnly 데이터소스, EntityManagerFactory, TransactionManager를 따로 만든다. 설정 키는 `texhol.database.datasource.*`, `moyemap.database.datasource.*`, 자격 증명은 Secrets Manager(`prod/texhol-db-credentials`, `prod/moyemap-db-credentials`). 같은 MySQL 호스트에 DB 이름만 다르다 (`application.yaml`).
 - **서비스 패턴**: 유스케이스마다 클래스 1개 + `operator fun invoke` (`GetVenue.kt` 등), `@MoyemapTransactional(readOnly = true)`, kotlin-logging, 도메인 예외는 eunoia `EunioaException` + `ErrorCode(code, ExceptionCategory)`.
 - **API 계층**: Netflix DGS GraphQL만 있다 (`api/.../texhol/graphql`, `moyemap/graphql`). `@RestController`는 없다 (소스 검색 결과). `spring-boot-starter-web`, springdoc, actuator, `eunoia-spring-web` 의존은 있다 (`api/build.gradle.kts`). `README.md` §6은 "REST가 더 적합하면 추후 추가 가능"이라고 허용한다. (`CLAUDE.md`가 말하는 `texhol/rest/api/` 디렉터리는 실제 트리에 없다 — 이것도 문서 드리프트.)
-- **스키마 관리**: `ddl-auto: validate`(`application.yaml`, `DataSourceConfig`의 `hbm2ddl.auto`). **주의: meet 엔티티가 들어가면 meet DDL이 적용되지 않은 환경에서는 서버 전체(texhol·moyemap 포함)가 기동에 실패한다 (검증은 meet EMF 생성 시 실패. 추정). 환경별 DDL 선적용이 배포 선행 조건이다 (U-3).** 마이그레이션 도구(Flyway·Liquibase)는 레포에 없다. `README.md` §3이 "수동으로 관리하는 DDL"을 언급한다. → **DDL은 사람이 먼저 적용해야 하고, 적용 전에는 서버가 기동하지 않는다.**
+- **스키마 관리**: `ddl-auto: validate`(`application.yaml`, `DataSourceConfig`의 `hbm2ddl.auto`). **주의: meet 엔티티가 들어가면 meet DDL이 적용되지 않은 환경에서는 서버 전체(texhol·moyemap 포함)가 기동에 실패한다 (검증은 meet EMF 생성 시 실패. 추정). 환경별 DDL 선적용이 배포 선행 조건이다 (U-3).** 마이그레이션 도구(Flyway·Liquibase)는 레포에 없다. `README.md` §3이 "수동으로 관리하는 DDL"을 언급한다. → **DDL은 사람이 먼저 적용해야 하고, 적용 전에 meet을 켜면 서버가 기동하지 않는다.** M-1에서 `meet.enabled` 기본 false를 넣어, 위 조건은 meet을 켜는 환경에만 적용된다 (§5.1).
 - 보안: Spring Security 의존이 없다. JWT·역할 기반 인가는 `CONTEXT.md` 계획 항목이다.
 - 배포: Jib으로 `api` 모듈 이미지 1개를 ECR에 푸시, 환경은 `dev/stg/prod` 태그별 워크플로 (`.github/workflows/`). 버전은 git 해시.
 - 시간: `AuditEntity`는 `LocalDateTime.now()`를 쓴다 (`domain/.../common/entity/AuditEntity.kt`). 시간대 정보가 없다.
@@ -342,7 +342,7 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 - **MySQL**(운영 9.6.0, 확인: `CONTEXT.md`)에 `meet` DB를 추가하고 `DataSourceConfig`를 moyemap 것에서 복제한다. 테스트는 H2(확인).
 - 주의: MySQL 고유 동작(`utf8mb4_bin` 비교, `FOR UPDATE`, JSON 컬럼, 유니크 위반 변환)은 H2에서 동일하게 검증되지 않는다. README §9가 "DB 유니크 제약·JPA 동작에 의존하는 비즈니스 규칙은 통합 테스트"를 요구한다 (확인). 이름 중복·100명 상한·동시성 테스트에는 **Testcontainers(MySQL)** 도입을 권장한다 (새 의존성, 사용자 결정).
 - 캐시/Redis는 도입하지 않는다. 폴링 304는 모임 행 PK 조회 1회라 DB로 충분하다 (추정).
-- DDL은 수동 적용이므로 구현 PR에 `meet` 스키마 DDL 스크립트를 포함하고, 사용자가 환경별(dev/stg/prod)로 적용한 뒤 서버를 올린다.
+- DDL은 수동 적용이므로 구현 PR에 `meet` 스키마 DDL 스크립트를 포함하고, 사용자가 환경별(dev/stg/prod)로 적용한 뒤 그 환경의 meet을 켠다(`MEET_ENABLED=true`).
 
 ### 4.4 만료 삭제 배치
 
@@ -379,6 +379,17 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 | M-10 | 계약 테스트(openapi.yaml 대비, 예: Postman CLI 또는 스키마 검증)와 프론트 MSW 목과의 일치 확인, 문서 정정(`CLAUDE.md`/`CONTEXT.md`의 util·rest 드리프트) | S | M-7 |
 
 경합·멱등 시나리오(동시 이름 PUT, 동시 마지막 자리, 수정 vs PUT, 확정 재시도, 삭제 재시도, 만료 직전 쓰기)는 M-4~M-8에서 통합 테스트로 고정한다.
+
+---
+
+### 5.1 M-1 구현에서 달라진 점
+
+- **`meet.enabled` (설계에 없던 항목)**: 기본 `false`. 꺼져 있으면 meet 데이터소스·EntityManagerFactory·트랜잭션 매니저·CORS·오류 어드바이스를 만들지 않아 `prod/meet-db-credentials`를 조회하지 않고, meet DB·DDL 없이 서버가 기동한다. `com.lomeone.meet`에 추가하는 모든 컴포넌트(M-3 이후 컨트롤러·서비스·배치)에 `@ConditionalOnMeetEnabled`를 붙인다. 빠지면 `MeetDisabledContextTest`가 실패한다. 켜는 조건: 해당 환경에 DB·계정·시크릿·DDL을 준비한 뒤 `MEET_ENABLED=true`.
+- **오류 매핑**: eunoia `ExceptionCategory`가 410·423·429를 표현하는지 확인할 수 없어, meet은 `MeetException` + `MeetErrorCode`와 전용 problem+json 어드바이스를 쓴다 (§4.1).
+- **데이터소스**: 읽기 전용 라우팅 없이 primary 하나만 둔다 (§1.7 권장안).
+- **JSON 컬럼 대신 문자열**: `candidate_days`·`confirmation*`은 VARCHAR, `availability`는 TEXT에 JSON 문자열로 저장한다. SQL에서 JSON 내부를 조회하지 않는다.
+- **ID 컬럼 collation**: `ascii_bin`. 기본 collation은 base62 ID의 대소문자를 구분하지 않는다.
+- **DDL**: `schema/meet_ddl.sql`. DB 선택(기존 MySQL)은 사용자의 명시적 확정 전 가정이다.
 
 ---
 

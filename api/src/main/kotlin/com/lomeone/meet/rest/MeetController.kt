@@ -11,10 +11,10 @@ import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import java.io.InputStream
 
 internal const val ADMIN_KEY_HEADER = "X-Admin-Key"
 
@@ -29,8 +29,8 @@ class MeetController(
     private val getMeet: GetMeet
 ) {
     @PostMapping
-    fun create(@RequestBody bytes: ByteArray): ResponseEntity<CreateMeetResponseDto> {
-        val body = JsonBody.parse(bytes)
+    fun create(input: InputStream): ResponseEntity<CreateMeetResponseDto> {
+        val body = JsonBody.parse(input)
         val result = createMeet(
             CreateMeetCommand(
                 title = body.string("title"),

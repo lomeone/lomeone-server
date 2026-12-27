@@ -13,6 +13,7 @@ import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 
 private const val DEFAULT_TITLE = "우리 모임"
 private const val MAX_TITLE_LENGTH = 40
@@ -134,7 +135,7 @@ data class MeetSettings(
         /** R-01-8: 지금+1시간 ~ 마지막 후보 날짜 23:30, 요일 모드는 4주 (설계 §1.9). */
         private fun deadlineOf(value: String, mode: MeetMode, days: List<DayKey>, zone: ZoneId, now: Instant): Instant {
             val deadline = try {
-                OffsetDateTime.parse(value).toInstant()
+                OffsetDateTime.parse(value).toInstant().truncatedTo(ChronoUnit.MILLIS)
             } catch (e: DateTimeParseException) {
                 invalid("deadline", "must be an RFC 3339 date-time")
             }

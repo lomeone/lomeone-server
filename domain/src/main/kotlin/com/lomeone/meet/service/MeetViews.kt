@@ -72,7 +72,7 @@ data class MeetView(
         fun of(meet: Meet, responses: List<MeetResponse>, viewer: Viewer, now: Instant): MeetView {
             val days = meet.days()
             val weekly = meet.mode == MeetMode.WEEKDAY
-            val used = responses.flatMap { Availability.decode(it.availability).days }.toSet()
+            val used = responses.flatMap { Availability.daysOf(it.availability) }.toSet()
             val locked = days.filter(used::contains).map(DayKey::code)
             val codes = days.map(DayKey::code)
 

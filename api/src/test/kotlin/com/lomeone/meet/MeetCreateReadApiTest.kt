@@ -12,6 +12,8 @@ import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
 import java.time.Instant
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.measureTime
 
 private val mapper = JsonMapper.builder().build()
 
@@ -111,6 +113,25 @@ class MeetCreateReadApiTest : FreeSpec({
                     jsonPath("$.code") { value("validation_failed") }
                 }
             }
+        }
+
+        "문법이 틀린 JSON과 깊은 중첩은 400" {
+            listOf(
+                "", """{"mode":datetime}""", body() + "x", body() + "{}", """{"layoutRev":1d}""",
+                """{"dates":""" + "[".repeat(5_000) + "]".repeat(5_000) + "}"
+            ).forEach { content -> create(content).andExpect { status { isBadRequest() } } }
+        }
+
+        "긴 공백이 든 제목도 바로 거절한다" {
+            val title = "a" + " ".repeat(60_000) + "b"
+            val elapsed = measureTime { create(body("title" to title)).andExpect { status { isEqualTo(422) } } }
+            (elapsed < 2.seconds) shouldBe true
+        }
+
+        "마감은 밀리초까지만 남긴다" {
+            val result = created(body("deadline" to "2026-12-28T00:00:00.123456789Z"))
+            result["meet"]["deadline"].asString() shouldBe "2026-12-28T00:00:00.123Z"
+            read(result["meet"]["id"].asString()).andExpect { jsonPath("$.deadline") { value("2026-12-28T00:00:00.123Z") } }
         }
 
         "값 규칙 위반은 422와 필드 이름" {

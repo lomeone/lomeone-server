@@ -11,9 +11,6 @@ data class DayMask(val yes: Long = 0, val maybe: Long = 0)
 
 /** 응답 한 건의 가능 시간(절대 키). `availability` 컬럼에 JSON으로 저장한다. */
 data class Availability(val yes: Set<SlotKey>, val maybe: Set<SlotKey>) {
-    /** 1칸이라도 고른 날. 모임 수정에서 뺄 수 없다. */
-    val days: Set<DayKey> get() = (yes + maybe).map { it.day }.toSet()
-
     fun encode(): String {
         val yesMasks = masks(yes)
         val maybeMasks = masks(maybe)
@@ -26,6 +23,11 @@ data class Availability(val yes: Set<SlotKey>, val maybe: Set<SlotKey>) {
         slots.groupBy({ it.day.code }, { 1L shl it.slotOfDay }).mapValues { (_, bits) -> bits.reduce(Long::or) }
 
     companion object {
+        /** 1칸이라도 고른 날(모임 수정에서 뺄 수 없다). 칸까지 풀지 않고 마스크만 본다. */
+        fun daysOf(json: String): List<DayKey> = Json.decodeFromString<Map<String, DayMask>>(json)
+            .filterValues { it.yes != 0L || it.maybe != 0L }
+            .keys.map(DayKey::parse)
+
         fun decode(json: String): Availability {
             val byDay = Json.decodeFromString<Map<String, DayMask>>(json)
             fun slots(mask: (DayMask) -> Long): Set<SlotKey> = byDay.flatMap { (code, dayMask) ->

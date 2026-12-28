@@ -42,8 +42,14 @@ private const val SELECT_TIMES =
         "from MeetResponseTime t where t.meetId = :meetId"
 
 interface MeetResponseTimeRepository : JpaRepository<MeetResponseTime, MeetResponseTimeId> {
-    /** 누군가 고른 날의 `day_id`. */
-    @Query("select distinct t.dayId from MeetResponseTime t where t.meetId = :meetId")
+    /**
+     * 누군가 고른 날의 `day_id`. 구간 행에 `distinct`를 걸면 모임의 행을 모두 훑어서,
+     * 날마다 존재 여부만 묻는다 (`idx_meet_response_times_day`, 최대 31번 탐색).
+     */
+    @Query(
+        "select d.dayId from MeetDay d where d.meetId = :meetId and exists " +
+            "(select 1 from MeetResponseTime t where t.meetId = d.meetId and t.dayId = d.dayId)"
+    )
     fun findUsedDayIds(@Param("meetId") meetId: String): Set<Int>
 
     /** 모임의 모든 응답 구간을 한 번에 읽는다. */

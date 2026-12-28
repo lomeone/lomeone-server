@@ -2,6 +2,7 @@ package com.lomeone.meet.service
 
 import com.lomeone.meet.entity.Meet
 import com.lomeone.meet.entity.MeetMode
+import com.lomeone.meet.entity.MeetResponse
 import com.lomeone.meet.grid.DayKey
 import com.lomeone.meet.grid.SlotGrid
 import java.time.Instant
@@ -29,9 +30,8 @@ data class ResponseView(
     val updatedAt: Instant
 ) {
     companion object {
-        fun of(response: MeetResponse, grid: SlotGrid): ResponseView {
-            val availability = Availability.decode(response.availability)
-            return ResponseView(
+        fun of(response: MeetResponse, availability: Availability, grid: SlotGrid): ResponseView =
+            ResponseView(
                 id = response.id,
                 name = response.name,
                 yes = grid.cellsOf(availability.yes),
@@ -39,7 +39,6 @@ data class ResponseView(
                 createdAt = response.createdAt,
                 updatedAt = response.updatedAt
             )
-        }
     }
 }
 

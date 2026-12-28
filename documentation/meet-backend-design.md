@@ -405,7 +405,8 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 
 - **검사 순서**는 계약 `putResponse` 그대로다. 이름 처리 순서(금지 문자 → NFC → JS 공백 trim·압축, 비교 키는 ZWJ를 먼저 제거)와 요일 월→일 순도 계약을 따른다. 짝 없는 서로게이트는 저장할 수 없어 422다.
 - **직렬화**: 응답 쓰기·삭제는 모임 행을 `SELECT ... FOR UPDATE`로 잠근 뒤 이름 중복·100명 상한을 검사한다. `uk_meet_responses_name`은 안전망이다.
-- **`availability` 저장**: §4.2의 `{dayKey: {yes, maybe}}` 48비트 마스크 JSON.
+- **응답 시간 저장**: `meet_response_times`에 구간 행으로 둔다(§5.1). 수정은 그 응답의 행을 지우고 배치 INSERT, 응답 삭제 때 함께 지운다. 목록은 응답 조회 1번 + 모임 전체 구간 조회 1번이다.
+- **최대 규모 측정** (로컬 MySQL 9.7, 100명×31일×하루 24구간 = 74,400행, 약 34MB): PUT 1건(744행) 평균 약 26ms, 목록 약 0.3~0.35초, 모임 조회 약 18ms, 304 약 3ms. 일반적인 크기는 이보다 훨씬 작다.
 - 내용이 같은 재PUT은 `updatedAt`·ETag를 바꾸지 않는다.
 
 ---

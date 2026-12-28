@@ -3,6 +3,7 @@ package com.lomeone.meet.service
 import com.lomeone.meet.common.ConditionalOnMeetEnabled
 import com.lomeone.meet.common.MeetTransactional
 import com.lomeone.meet.repository.MeetResponseRepository
+import com.lomeone.meet.repository.MeetResponseTimeRepository
 import org.springframework.stereotype.Service
 import java.time.Instant
 
@@ -17,7 +18,9 @@ data class ListMeetResponsesResult(val version: ResponseListVersion, val list: R
 @Service
 class ListMeetResponses(
     private val lookup: MeetLookup,
-    private val responseRepository: MeetResponseRepository
+    private val responseRepository: MeetResponseRepository,
+    private val timeRepository: MeetResponseTimeRepository,
+    private val assembler: MeetViewAssembler
 ) {
     @MeetTransactional(readOnly = true)
     operator fun invoke(meetId: String, isCurrent: (ResponseListVersion) -> Boolean = { false }): ListMeetResponsesResult {
@@ -25,10 +28,12 @@ class ListMeetResponses(
         val version = ResponseListVersion(meet.layoutRev, meet.responseRev)
         if (isCurrent(version)) return ListMeetResponsesResult(version, null)
 
-        val grid = meet.grid()
+        val days = assembler.daysOf(meet.id)
+        val grid = meet.grid(days)
+        val times = timeRepository.findTimes(meet.id).groupBy { it.responderId }
         val responses = responseRepository.findAllByMeetId(meet.id)
             .sortedWith(compareBy({ it.createdAt }, { it.id.toString() }))
-            .map { ResponseView.of(it, grid) }
+            .map { ResponseView.of(it, Availability.of(times[it.id].orEmpty(), meet.mode, days), grid) }
         val updatedAt = responses.maxOfOrNull { it.updatedAt } ?: meet.createdAt
         return ListMeetResponsesResult(version, ResponseListView(meet.layoutRev, responses, updatedAt))
     }

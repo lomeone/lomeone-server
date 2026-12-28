@@ -61,10 +61,9 @@ class MeetResponse(
     var updatedAt: Instant = createdAt
         protected set
 
-    fun replace(name: String, nameKey: String, availability: String, now: Instant) {
+    fun replace(name: String, nameKey: String, now: Instant) {
         this.name = name
         this.nameKey = nameKey
-        this.availability = availability
         this.updatedAt = now
     }
 }

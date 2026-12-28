@@ -3,7 +3,6 @@ package com.lomeone.meet.service
 import com.lomeone.meet.common.ConditionalOnMeetEnabled
 import com.lomeone.meet.common.MeetSecrets
 import com.lomeone.meet.common.MeetTransactional
-import com.lomeone.meet.entity.Availability
 import com.lomeone.meet.entity.Meet
 import com.lomeone.meet.entity.MeetMode
 import com.lomeone.meet.entity.MeetResponse
@@ -12,9 +11,11 @@ import com.lomeone.meet.exception.MeetException
 import com.lomeone.meet.grid.SlotGrid
 import com.lomeone.meet.grid.SlotKey
 import com.lomeone.meet.repository.MeetResponseRepository
+import com.lomeone.meet.repository.MeetResponseTimeRepository
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Instant
+import java.util.UUID
 
 private const val MAX_RESPONSES = 100
 
@@ -36,6 +37,8 @@ data class PutMeetResponseResult(val response: ResponseView, val created: Boolea
 class PutMeetResponse(
     private val lookup: MeetLookup,
     private val responseRepository: MeetResponseRepository,
+    private val timeRepository: MeetResponseTimeRepository,
+    private val assembler: MeetViewAssembler,
     private val clock: Clock
 ) {
     /**
@@ -55,36 +58,40 @@ class PutMeetResponse(
             throw MeetException(MeetErrorCode.FORBIDDEN)
         }
         meet.requireWritable(now)
-        requireCurrentLayout(meet, responses, command.layoutRev, now)
+        requireCurrentLayout(meet, command.layoutRev, now)
 
         if (responderId == null) invalid("responderId", "must be a UUID")
         val name = ResponderName.of(command.name)
-        val grid = meet.grid()
+        val days = assembler.daysOf(meet.id)
+        val grid = meet.grid(days)
         val availability = availabilityOf(command, meet.mode, grid)
         if (responses.any { it.id != responderId && it.nameKey == name.key }) throw MeetException(MeetErrorCode.NAME_TAKEN)
         if (existing == null && meet.responseCount >= MAX_RESPONSES) throw MeetException(MeetErrorCode.MEET_FULL)
 
         // 재시도처럼 내용이 같으면 아무것도 바꾸지 않는다.
-        if (existing != null && existing.name == name.value && Availability.decode(existing.availability) == availability) {
-            return PutMeetResponseResult(ResponseView.of(existing, grid), created = false)
+        if (existing != null && existing.name == name.value && storedAvailability(meet, responderId, days) == availability) {
+            return PutMeetResponseResult(ResponseView.of(existing, availability, grid), created = false)
         }
         val saved = if (existing == null) {
-            responseRepository.save(
-                MeetResponse(meet.id, responderId, name.value, name.key, availability.encode(), MeetSecrets.hash(token), now)
-            )
+            responseRepository.save(MeetResponse(meet.id, responderId, name.value, name.key, MeetSecrets.hash(token), now))
         } else {
-            existing.apply { replace(name.value, name.key, availability.encode(), now) }
+            timeRepository.deleteTimes(meet.id, responderId)
+            existing.apply { replace(name.value, name.key, now) }
         }
+        timeRepository.saveAll(availability.toRows(meet.id, responderId, meet.mode, days))
         meet.recordResponseChange(if (existing == null) 1 else 0, now, meet.extendedExpiry(now))
-        return PutMeetResponseResult(ResponseView.of(saved, grid), created = existing == null)
+        return PutMeetResponseResult(ResponseView.of(saved, availability, grid), created = existing == null)
     }
 
-    private fun requireCurrentLayout(meet: Meet, responses: List<MeetResponse>, layoutRev: Double?, now: Instant) {
+    private fun storedAvailability(meet: Meet, responderId: UUID, days: MeetDays): Availability =
+        Availability.of(timeRepository.findTimes(meet.id, responderId), meet.mode, days)
+
+    private fun requireCurrentLayout(meet: Meet, layoutRev: Double?, now: Instant) {
         if (layoutRev == null) invalid("layoutRev", "required")
         if (layoutRev != meet.layoutRev.toDouble()) {
             throw MeetException(
                 errorCode = MeetErrorCode.LAYOUT_CHANGED,
-                currentMeet = MeetView.of(meet, responses, Viewer.PARTICIPANT, now)
+                currentMeet = assembler.view(meet, Viewer.PARTICIPANT, now)
             )
         }
     }

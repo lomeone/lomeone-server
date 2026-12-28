@@ -8,11 +8,14 @@ import com.lomeone.meet.entity.MeetResponseId
 import com.lomeone.meet.entity.MeetResponseTime
 import com.lomeone.meet.entity.MeetResponseTimeId
 import com.lomeone.meet.entity.MeetTombstone
+import com.lomeone.meet.entity.TimeStatus
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import java.util.UUID
 
 interface MeetRepository : JpaRepository<Meet, String> {
     /** 모임 행을 잠근다. 같은 모임의 쓰기(응답·확정·수정)를 직렬화한다. 트랜잭션의 첫 조회로 써야 한다. */
@@ -31,8 +34,26 @@ interface MeetDayRepository : JpaRepository<MeetDay, MeetDayId> {
     fun findAllByMeetId(meetId: String): List<MeetDay>
 }
 
+/** 조회용 구간 행. 엔티티로 올리지 않아, 지우고 다시 넣을 때 영속성 컨텍스트와 부딪치지 않는다. */
+data class ResponseTime(val responderId: UUID, val dayId: Int, val startMin: Int, val endMin: Int, val status: TimeStatus)
+
+private const val SELECT_TIMES =
+    "select new com.lomeone.meet.repository.ResponseTime(t.responderId, t.dayId, t.startMin, t.endMin, t.status) " +
+        "from MeetResponseTime t where t.meetId = :meetId"
+
 interface MeetResponseTimeRepository : JpaRepository<MeetResponseTime, MeetResponseTimeId> {
     /** 누군가 고른 날의 `day_id`. */
     @Query("select distinct t.dayId from MeetResponseTime t where t.meetId = :meetId")
     fun findUsedDayIds(@Param("meetId") meetId: String): Set<Int>
+
+    /** 모임의 모든 응답 구간을 한 번에 읽는다. */
+    @Query(SELECT_TIMES)
+    fun findTimes(@Param("meetId") meetId: String): List<ResponseTime>
+
+    @Query("$SELECT_TIMES and t.responderId = :responderId")
+    fun findTimes(@Param("meetId") meetId: String, @Param("responderId") responderId: UUID): List<ResponseTime>
+
+    @Modifying(flushAutomatically = true)
+    @Query("delete from MeetResponseTime t where t.meetId = :meetId and t.responderId = :responderId")
+    fun deleteTimes(@Param("meetId") meetId: String, @Param("responderId") responderId: UUID)
 }

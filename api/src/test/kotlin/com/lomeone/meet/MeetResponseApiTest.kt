@@ -82,8 +82,16 @@ class MeetResponseApiTest : FreeSpec({
     fun meet(meetId: String) = reply(api.mockMvc.get("/v1/meets/$meetId"))
 
     fun confirm(meetId: String) = api.jdbc.update(
-        "update meets set confirmation = ?, confirmed_at = current_timestamp where id = ?",
-        """{"keys":["2026-12-30:18"]}""", meetId
+        "update meets set confirmed_at = current_timestamp, confirmed_date = '2026-12-30', " +
+            "confirmed_start_min = 540, confirmed_end_min = 570 where id = ?",
+        meetId
+    )
+
+    /** `day_id:시작-끝:상태` 순서대로 */
+    fun rows(meetId: String): List<String> = api.jdbc.query(
+        "select day_id, start_min, end_min, status from meet_response_times where meet_id = ? order by day_id, start_min",
+        { rs, _ -> "${rs.getInt(1)}:${rs.getInt(2)}-${rs.getInt(3)}:${rs.getString(4)}" },
+        meetId
     )
 
     fun Reply.code() = body!!["code"].asString()
@@ -158,6 +166,67 @@ class MeetResponseApiTest : FreeSpec({
             val (id) = create()
             submit(id, UUID.randomUUID(), put(yes = emptyList<Int>())).status shouldBe 201
             meet(id).body!!["lockedDates"].size() shouldBe 0
+        }
+    }
+
+    "저장 행" - {
+        "이어진 칸은 한 행으로 합치고, 수정은 갈아 끼우고, 삭제는 함께 지운다" {
+            // 하루 09:00~11:00 = 4칸
+            val meeting = create()
+            val responderId = UUID.randomUUID()
+
+            submit(meeting.id, responderId, put(yes = listOf(0, 1, 3, 4, 5)))
+            rows(meeting.id) shouldBe listOf("1:540-600:yes", "1:630-660:yes", "2:540-600:yes")
+
+            submit(meeting.id, responderId, put(yes = listOf(1, 2))).body!!["availability"]["yes"]
+                .map { it.asInt() } shouldBe listOf(1, 2)
+            rows(meeting.id) shouldBe listOf("1:570-630:yes")
+            list(meeting.id).body!!["responses"][0]["availability"]["yes"].map { it.asInt() } shouldBe listOf(1, 2)
+
+            remove(meeting.id, responderId) { header("X-Responder-Token", token) }
+            rows(meeting.id) shouldBe emptyList()
+        }
+
+        "날짜만 모드는 하루 전체 구간이고 상태가 다르면 나뉜다" {
+            val (id) = create("date_only")
+            submit(id, UUID.randomUUID(), put(yes = listOf(0), maybe = listOf(1)))
+
+            rows(id) shouldBe listOf("1:0-1440:yes", "2:0-1440:maybe")
+            val availability = list(id).body!!["responses"][0]["availability"]
+            availability["yes"].map { it.asInt() } shouldBe listOf(0)
+            availability["maybe"].map { it.asInt() } shouldBe listOf(1)
+        }
+
+        "24:00까지의 구간을 저장한다" {
+            val (id) = create(extra = mapOf("timeStart" to "23:00", "timeEnd" to "24:00"))
+            submit(id, UUID.randomUUID(), put(yes = listOf(0, 1)))
+            rows(id) shouldBe listOf("1:1380-1440:yes")
+        }
+
+        // 구간이 가장 잘게 쪼개지는 최대 규모: 100명 × 31일 × 하루 24구간 = 74,400행
+        "최대 규모에서 저장과 조회가 된다".config(enabled = usesMySql) {
+            val dates = (1..31).map { "2027-01-%02d".format(it) }
+            val meeting = create(extra = mapOf("dates" to dates, "timeStart" to "00:00", "timeEnd" to "24:00"))
+            val cells = (0 until 31 * 48 step 2).toList()
+            val ids = (0 until 100).map { UUID.randomUUID() }
+
+            val inserted = measureTime {
+                ids.forEachIndexed { i, id -> submit(meeting.id, id, put(name = "p$i", yes = cells)).status shouldBe 201 }
+            }
+            val replaced = measureTime { submit(meeting.id, ids[0], put(name = "p0", yes = cells.map { it + 1 })).status shouldBe 200 }
+            val unchanged = measureTime { submit(meeting.id, ids[1], put(name = "p1", yes = cells)).status shouldBe 200 }
+            lateinit var listed: Reply
+            val listing = measureTime { listed = list(meeting.id) }
+            val reading = measureTime { meet(meeting.id).body!!["lockedDates"].size() shouldBe 31 }
+            val polled = measureTime { list(meeting.id, listed.etag).status shouldBe 304 }
+
+            listed.body!!["responses"].sumOf { it["availability"]["yes"].size() } shouldBe 100 * cells.size
+            api.jdbc.queryForObject(
+                "select count(*) from meet_response_times where meet_id = ?", Int::class.java, meeting.id
+            ) shouldBe 100 * cells.size
+            println(
+                "MAX 100 inserts=$inserted replace=$replaced unchanged=$unchanged list=$listing meet=$reading 304=$polled"
+            )
         }
     }
 

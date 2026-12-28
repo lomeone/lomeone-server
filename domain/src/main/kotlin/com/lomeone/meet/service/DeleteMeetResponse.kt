@@ -7,6 +7,7 @@ import com.lomeone.meet.entity.MeetResponseId
 import com.lomeone.meet.exception.MeetErrorCode
 import com.lomeone.meet.exception.MeetException
 import com.lomeone.meet.repository.MeetResponseRepository
+import com.lomeone.meet.repository.MeetResponseTimeRepository
 import org.springframework.stereotype.Service
 import java.time.Clock
 
@@ -15,6 +16,7 @@ import java.time.Clock
 class DeleteMeetResponse(
     private val lookup: MeetLookup,
     private val responseRepository: MeetResponseRepository,
+    private val timeRepository: MeetResponseTimeRepository,
     private val clock: Clock
 ) {
     /** 총무는 확정·마감 뒤에도 지울 수 있고, 본인 토큰은 423이다. 이미 없으면 아무것도 하지 않는다. */
@@ -33,6 +35,7 @@ class DeleteMeetResponse(
         }
         if (existing == null) return
 
+        timeRepository.deleteTimes(meet.id, existing.id)
         responseRepository.delete(existing)
         meet.recordResponseChange(-1, now, meet.extendedExpiry(now))
     }

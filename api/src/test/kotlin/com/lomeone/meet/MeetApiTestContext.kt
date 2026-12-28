@@ -71,6 +71,7 @@ class MeetApiTestConfig {
         jdbcUrl = externalUrl ?: "jdbc:h2:mem:${UUID.randomUUID()};DB_CLOSE_DELAY=-1"
         username = externalUrl?.let { System.getenv("MEET_TEST_JDBC_USER") } ?: "sa"
         password = externalUrl?.let { System.getenv("MEET_TEST_JDBC_PASSWORD") }.orEmpty()
+        externalUrl?.let { addDataSourceProperty("rewriteBatchedStatements", "true") }
     }
 
     @Bean

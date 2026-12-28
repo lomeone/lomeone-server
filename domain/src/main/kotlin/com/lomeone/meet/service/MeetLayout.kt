@@ -35,7 +35,9 @@ class MeetDays(rows: List<MeetDay>) {
 
     fun idOf(day: DayKey): Int = ids.getValue(day)
 
-    fun keyOf(dayId: Int): DayKey = ids.entries.first { it.value == dayId }.key
+    private val keysById: Map<Int, DayKey> = ids.entries.associate { (day, id) -> id to day }
+
+    fun keyOf(dayId: Int): DayKey = keysById.getValue(dayId)
 }
 
 fun Meet.grid(days: MeetDays): SlotGrid = when (mode) {

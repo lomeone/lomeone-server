@@ -300,6 +300,8 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 
 ### 4.2 엔티티 (개념 모델)
 
+> JSON 컬럼(`candidate_days`·`confirmation*`·`availability`)은 정규 테이블로 바뀌었다. §5.1을 본다.
+
 시각은 모두 UTC `Instant`(DB는 `DATETIME(3)` UTC)로 둔다. `AuditEntity`는 `LocalDateTime`이라 시간대가 모호하므로(확인) meet 엔티티는 상속하지 않거나 UTC 보장을 둔 별도 베이스를 쓴다. 현재 JVM 기본 시간대는 (미확인).
 
 **Meet** (`meets`)
@@ -387,7 +389,7 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 - **`meet.enabled` (설계에 없던 항목)**: 기본 `false`. 꺼져 있으면 meet 데이터소스·EntityManagerFactory·트랜잭션 매니저·CORS·오류 어드바이스를 만들지 않아 `prod/meet-db-credentials`를 조회하지 않고, meet DB·DDL 없이 서버가 기동한다. `com.lomeone.meet`에 추가하는 모든 컴포넌트(M-3 이후 컨트롤러·서비스·배치)에 `@ConditionalOnMeetEnabled`를 붙인다. 빠지면 `MeetDisabledContextTest`가 실패한다. 켜는 조건: 해당 환경에 DB·계정·시크릿·DDL을 준비한 뒤 `MEET_ENABLED=true`.
 - **오류 매핑**: eunoia `ExceptionCategory`가 410·423·429를 표현하는지 확인할 수 없어, meet은 `MeetException` + `MeetErrorCode`와 전용 problem+json 어드바이스를 쓴다 (§4.1).
 - **데이터소스**: 읽기 전용 라우팅 없이 primary 하나만 둔다 (§1.7 권장안).
-- **JSON 컬럼 대신 문자열**: `candidate_days`·`confirmation*`은 VARCHAR, `availability`는 TEXT에 JSON 문자열로 저장한다. SQL에서 JSON 내부를 조회하지 않는다.
+- **JSON 저장을 정규 테이블로 (사용자 결정, §4.2 대체)**: §4.2의 `candidate_days`·`confirmation`·`confirmation_previous`·`availability`를 두지 않는다. 후보 날짜·요일은 `meet_days`, 응답 시간은 `meet_response_times`(구간 `[start_min, end_min)`), 확정은 `meets`의 `confirmed_*`·`previous_*` 컬럼이다. 정의는 `schema/meet_ddl.sql`. `day_id`는 순번이 아니라 식별자다. API 계약(칸 인덱스)은 그대로다.
 - **ID 컬럼 collation**: `ascii_bin`. 기본 collation은 base62 ID의 대소문자를 구분하지 않는다.
 - **DDL**: `schema/meet_ddl.sql`. DB 선택(기존 MySQL)은 사용자의 명시적 확정 전 가정이다.
 

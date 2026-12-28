@@ -1,10 +1,14 @@
 package com.lomeone.meet.service
 
+import com.lomeone.meet.entity.ConfirmedTime
 import com.lomeone.meet.entity.Meet
+import com.lomeone.meet.entity.MeetDay
 import com.lomeone.meet.entity.MeetMode
 import com.lomeone.meet.grid.DayKey
 import com.lomeone.meet.grid.SlotGrid
-import kotlinx.serialization.json.Json
+import com.lomeone.meet.grid.SlotKey
+import com.lomeone.meet.grid.SlotKey.Companion.SLOT_MINUTES
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -17,17 +21,43 @@ enum class MeetStatus {
     CLOSED
 }
 
-/** 후보 날짜 또는 요일. 저장 순서(날짜 오름차순, 요일 월→일)가 전송 인덱스의 기준이다. */
-fun Meet.days(): List<DayKey> = Json.decodeFromString<List<String>>(candidateDays).map(DayKey::parse)
+private fun dayKeyOf(date: LocalDate?, weekday: Int?): DayKey =
+    date?.let(DayKey::OfDate) ?: DayKey.OfWeekday(DayOfWeek.of(checkNotNull(weekday)))
 
-fun Meet.grid(): SlotGrid = when (mode) {
-    MeetMode.DATE_ONLY -> SlotGrid.dateOnly(days().map { it as DayKey.OfDate })
-    else -> SlotGrid.timed(days(), checkNotNull(timeStartMin), checkNotNull(timeEndMin))
+/** 모임의 후보 날짜(요일)와 그 `day_id`. */
+class MeetDays(rows: List<MeetDay>) {
+    private val ids: Map<DayKey, Int> = rows
+        .sortedWith(compareBy({ it.dayDate }, { it.weekday }))
+        .associate { dayKeyOf(it.dayDate, it.weekday) to it.dayId }
+
+    /** 날짜 오름차순, 요일 월→일. 전송 인덱스의 기준 순서다. */
+    val keys: List<DayKey> = ids.keys.toList()
+
+    fun idOf(day: DayKey): Int = ids.getValue(day)
+
+    fun keyOf(dayId: Int): DayKey = ids.entries.first { it.value == dayId }.key
+}
+
+fun Meet.grid(days: MeetDays): SlotGrid = when (mode) {
+    MeetMode.DATE_ONLY -> SlotGrid.dateOnly(days.keys.map { it as DayKey.OfDate })
+    else -> SlotGrid.timed(days.keys, checkNotNull(timeStartMin), checkNotNull(timeEndMin))
+}
+
+/** 확정한 구간의 칸 인덱스. */
+fun Meet.cellsOf(time: ConfirmedTime, grid: SlotGrid): List<Int> {
+    val day = dayKeyOf(time.date, time.weekday)
+    // 날짜만 모드는 하루가 한 칸이고, 분은 칸과 무관한 약속 시각이다.
+    val slots = if (mode == MeetMode.DATE_ONLY) {
+        listOf(SlotKey(day, 0))
+    } else {
+        (checkNotNull(time.startMin) / SLOT_MINUTES until checkNotNull(time.endMin) / SLOT_MINUTES).map { SlotKey(day, it) }
+    }
+    return grid.cellsOf(slots)
 }
 
 /** 마감은 저장 상태가 아니라 읽는 시점에 판정한다. 확정이 마감보다 앞선다. */
 fun Meet.statusAt(now: Instant): MeetStatus = when {
-    confirmation != null -> MeetStatus.CONFIRMED
+    confirmedAt != null -> MeetStatus.CONFIRMED
     deadline?.let { !it.isAfter(now) } == true -> MeetStatus.CLOSED
     else -> MeetStatus.OPEN
 }

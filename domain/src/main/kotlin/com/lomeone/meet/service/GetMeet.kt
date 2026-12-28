@@ -3,7 +3,6 @@ package com.lomeone.meet.service
 import com.lomeone.meet.common.ConditionalOnMeetEnabled
 import com.lomeone.meet.common.MeetSecrets
 import com.lomeone.meet.common.MeetTransactional
-import com.lomeone.meet.repository.MeetResponseRepository
 import org.springframework.stereotype.Service
 import java.time.Clock
 
@@ -17,10 +16,10 @@ data class GetMeetResult(val version: MeetVersion, val meet: MeetView?)
 @Service
 class GetMeet(
     private val lookup: MeetLookup,
-    private val responseRepository: MeetResponseRepository,
+    private val assembler: MeetViewAssembler,
     private val clock: Clock
 ) {
-    /** 만료·삭제 판정이 [isCurrent]보다 먼저다. 같은 버전이면 응답 테이블을 읽지 않는다. */
+    /** 만료·삭제 판정이 [isCurrent]보다 먼저다. 같은 버전이면 다른 테이블을 읽지 않는다. */
     @MeetTransactional(readOnly = true)
     operator fun invoke(meetId: String, adminKey: String?, isCurrent: (MeetVersion) -> Boolean = { false }): GetMeetResult {
         val meet = lookup.find(meetId)
@@ -30,6 +29,6 @@ class GetMeet(
         val version = MeetVersion(meet.meetRev, meet.responseRev, meet.statusAt(now), viewer)
         if (isCurrent(version)) return GetMeetResult(version, null)
 
-        return GetMeetResult(version, MeetView.of(meet, responseRepository.findAllByMeetId(meetId), viewer, now))
+        return GetMeetResult(version, assembler.view(meet, viewer, now))
     }
 }

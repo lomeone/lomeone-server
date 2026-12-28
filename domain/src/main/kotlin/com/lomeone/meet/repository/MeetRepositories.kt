@@ -1,8 +1,12 @@
 package com.lomeone.meet.repository
 
 import com.lomeone.meet.entity.Meet
+import com.lomeone.meet.entity.MeetDay
+import com.lomeone.meet.entity.MeetDayId
 import com.lomeone.meet.entity.MeetResponse
 import com.lomeone.meet.entity.MeetResponseId
+import com.lomeone.meet.entity.MeetResponseTime
+import com.lomeone.meet.entity.MeetResponseTimeId
 import com.lomeone.meet.entity.MeetTombstone
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
@@ -22,3 +26,13 @@ interface MeetResponseRepository : JpaRepository<MeetResponse, MeetResponseId> {
 }
 
 interface MeetTombstoneRepository : JpaRepository<MeetTombstone, String>
+
+interface MeetDayRepository : JpaRepository<MeetDay, MeetDayId> {
+    fun findAllByMeetId(meetId: String): List<MeetDay>
+}
+
+interface MeetResponseTimeRepository : JpaRepository<MeetResponseTime, MeetResponseTimeId> {
+    /** 누군가 고른 날의 `day_id`. */
+    @Query("select distinct t.dayId from MeetResponseTime t where t.meetId = :meetId")
+    fun findUsedDayIds(@Param("meetId") meetId: String): Set<Int>
+}

@@ -1,10 +1,7 @@
 package com.lomeone.meet.service
 
-import com.lomeone.meet.entity.Availability
-import com.lomeone.meet.entity.ConfirmationSnapshot
 import com.lomeone.meet.entity.Meet
 import com.lomeone.meet.entity.MeetMode
-import com.lomeone.meet.entity.MeetResponse
 import com.lomeone.meet.grid.DayKey
 import com.lomeone.meet.grid.SlotGrid
 import java.time.Instant
@@ -16,8 +13,8 @@ enum class Viewer {
 
 data class ConfirmationView(
     val cells: List<Int>,
-    val startTime: String?,
-    val endTime: String?,
+    val startMin: Int?,
+    val endMin: Int?,
     val previousCells: List<Int>?,
     val confirmedAt: Instant
 )
@@ -45,12 +42,10 @@ data class MeetView(
     val lockedWeekdays: List<String>
 ) {
     companion object {
-        fun of(meet: Meet, responses: List<MeetResponse>, viewer: Viewer, now: Instant): MeetView {
-            val days = meet.days()
+        fun of(meet: Meet, days: MeetDays, usedDayIds: Set<Int>, viewer: Viewer, now: Instant): MeetView {
             val weekly = meet.mode == MeetMode.WEEKDAY
-            val used = responses.flatMap { Availability.daysOf(it.availability) }.toSet()
-            val locked = days.filter(used::contains).map(DayKey::code)
-            val codes = days.map(DayKey::code)
+            val locked = days.keys.filter { days.idOf(it) in usedDayIds }.map(DayKey::code)
+            val codes = days.keys.map(DayKey::code)
 
             return MeetView(
                 id = meet.id,
@@ -63,7 +58,7 @@ data class MeetView(
                 timezone = meet.timezone,
                 deadline = meet.deadline,
                 status = meet.statusAt(now),
-                confirmation = confirmationOf(meet),
+                confirmation = confirmationOf(meet, days),
                 viewer = viewer,
                 createdAt = meet.createdAt,
                 updatedAt = meet.updatedAt,
@@ -75,14 +70,16 @@ data class MeetView(
             )
         }
 
-        private fun confirmationOf(meet: Meet): ConfirmationView? {
-            val current = meet.confirmation?.let(ConfirmationSnapshot::decode) ?: return null
-            val grid: SlotGrid = meet.grid()
+        private fun confirmationOf(meet: Meet, days: MeetDays): ConfirmationView? {
+            val current = meet.confirmation ?: return null
+            val grid: SlotGrid = meet.grid(days)
+            // 시각은 날짜만 모드의 값이다. 다른 모드에서는 구간이 칸 인덱스로 나간다.
+            val timed = meet.mode != MeetMode.DATE_ONLY
             return ConfirmationView(
-                cells = grid.cellsOf(current.slots),
-                startTime = current.startTime,
-                endTime = current.endTime,
-                previousCells = meet.confirmationPrevious?.let { grid.cellsOf(ConfirmationSnapshot.decode(it).slots) },
+                cells = meet.cellsOf(current, grid),
+                startMin = current.startMin.takeUnless { timed },
+                endMin = current.endMin.takeUnless { timed },
+                previousCells = meet.confirmationPrevious?.let { meet.cellsOf(it, grid) },
                 confirmedAt = checkNotNull(meet.confirmedAt)
             )
         }

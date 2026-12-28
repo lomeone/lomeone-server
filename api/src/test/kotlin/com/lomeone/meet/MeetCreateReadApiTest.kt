@@ -253,16 +253,49 @@ class MeetCreateReadApiTest : FreeSpec({
         "확정은 현재 레이아웃의 인덱스로 보여 준다" {
             val id = created(body("timeStart" to "09:00", "timeEnd" to "11:00"))["meet"]["id"].asString()
             api.jdbc.update(
-                "update meets set confirmation = ?, confirmation_previous = ?, confirmed_at = current_timestamp where id = ?",
-                """{"keys":["2026-12-31:18","2026-12-31:19"]}""", """{"keys":["2026-12-30:21"]}""", id
+                """update meets set confirmed_at = current_timestamp,
+                   confirmed_date = '2026-12-31', confirmed_start_min = 540, confirmed_end_min = 600,
+                   previous_date = '2026-12-30', previous_start_min = 630, previous_end_min = 660 where id = ?""", id
             )
 
             read(id).andExpect {
                 jsonPath("$.status") { value("confirmed") }
                 jsonPath("$.confirmation.cells[0]") { value(4) }
                 jsonPath("$.confirmation.cells[1]") { value(5) }
+                jsonPath("$.confirmation.cells.length()") { value(2) }
                 jsonPath("$.confirmation.previous.cells[0]") { value(3) }
+                jsonPath("$.confirmation.startTime") { value(null) }
             }
+        }
+
+        "날짜만 확정은 시간 미선택을 null로, 고른 시간은 그대로 준다" {
+            val id = created(body("mode" to "date_only"))["meet"]["id"].asString()
+            api.jdbc.update("update meets set confirmed_at = current_timestamp, confirmed_date = '2026-12-31' where id = ?", id)
+            read(id).andExpect {
+                jsonPath("$.confirmation.cells[0]") { value(1) }
+                jsonPath("$.confirmation.startTime") { value(null) }
+                jsonPath("$.confirmation.endTime") { value(null) }
+                jsonPath("$.confirmation.previous") { value(null) }
+            }
+
+            api.jdbc.update("update meets set confirmed_start_min = 1145 where id = ?", id)
+            read(id).andExpect {
+                jsonPath("$.confirmation.startTime") { value("19:05") }
+                jsonPath("$.confirmation.endTime") { value(null) }
+            }
+        }
+
+        "날짜와 요일은 정규 행으로 저장하고 날짜는 시간대에 밀리지 않는다" {
+            val dated = created()["meet"]["id"].asString()
+            val weekly = created(body("mode" to "weekday", "weekdays" to listOf("sun", "mon")))["meet"]["id"].asString()
+
+            api.jdbc.queryForList(
+                "select cast(day_date as char(10)) from meet_days where meet_id = ? order by day_id", String::class.java, dated
+            ) shouldBe listOf("2026-12-30", "2026-12-31")
+            api.jdbc.queryForList(
+                "select weekday from meet_days where meet_id = ? order by day_id", Int::class.java, weekly
+            ) shouldBe listOf(1, 7)
+            read(dated).andExpect { jsonPath("$.dates[0]") { value("2026-12-30") } }
         }
     }
 })

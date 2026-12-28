@@ -352,7 +352,7 @@ api/src/main/resources/application.yaml  # meet.database.datasource.* 추가
 - 실행: 앱 내 `@Scheduled`(예: 1시간마다). 현재 서버에는 스케줄링 구성이 없다 (확인) — `@EnableScheduling` 추가 필요.
 - 청크 삭제, 각 청크는 한 트랜잭션:
   1. `SELECT id FROM meets WHERE expires_at <= :now ORDER BY expires_at LIMIT 200` (`expires_at` 인덱스)
-  2. `DELETE FROM meet_responses WHERE meet_id IN (:ids)`
+  2. `DELETE FROM meet_response_times`, `meet_responses`, `meet_days` (각각 `WHERE meet_id IN (:ids)`). 총무의 모임 삭제(M-5)도 같은 테이블을 지운다
   3. `INSERT ... meet_tombstones (reason=expired)` (이미 있으면 무시)
   4. `DELETE FROM meets WHERE id IN (:ids)`
   청크가 비면 종료. 처리 건수·지연(`now - 가장 오래된 expires_at`)을 Micrometer 지표로 남겨 SC-10 모니터링에 쓴다 (확인: actuator·`dgs-micrometer` 의존은 있음. Prometheus registry는 없음 — 노출 방식은 (미확인), 구현 시 확인).

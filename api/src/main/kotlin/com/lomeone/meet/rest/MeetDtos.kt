@@ -54,7 +54,7 @@ data class MeetDto(
             deadline = view.deadline?.toString(),
             status = view.status.name.lowercase(),
             confirmation = view.confirmation?.let {
-                ConfirmationDto(it.cells, it.startTime, it.endTime, it.previousCells?.let(::PreviousDto), it.confirmedAt.toString())
+                ConfirmationDto(it.cells, it.startMin?.let(::timeOf), it.endMin?.let(::timeOf), it.previousCells?.let(::PreviousDto), it.confirmedAt.toString())
             },
             viewer = view.viewer.name.lowercase(),
             createdAt = view.createdAt.toString(),

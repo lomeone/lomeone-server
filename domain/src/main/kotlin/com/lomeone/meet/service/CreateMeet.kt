@@ -4,11 +4,12 @@ import com.lomeone.meet.common.ConditionalOnMeetEnabled
 import com.lomeone.meet.common.MeetSecrets
 import com.lomeone.meet.common.MeetTransactional
 import com.lomeone.meet.entity.Meet
+import com.lomeone.meet.entity.MeetDay
 import com.lomeone.meet.entity.MeetMode
 import com.lomeone.meet.grid.DayKey
+import com.lomeone.meet.repository.MeetDayRepository
 import com.lomeone.meet.repository.MeetRepository
 import com.lomeone.meet.repository.MeetTombstoneRepository
-import kotlinx.serialization.json.Json
 import org.springframework.stereotype.Service
 import java.time.Clock
 import java.time.Duration
@@ -21,6 +22,7 @@ data class CreateMeetResult(val meet: MeetView, val adminKey: String)
 class CreateMeet(
     private val meetRepository: MeetRepository,
     private val tombstoneRepository: MeetTombstoneRepository,
+    private val dayRepository: MeetDayRepository,
     private val clock: Clock
 ) {
     @MeetTransactional
@@ -39,7 +41,6 @@ class CreateMeet(
                 id = newId(),
                 title = settings.title,
                 mode = settings.mode,
-                candidateDays = Json.encodeToString(settings.days.map { it.code }),
                 timeStartMin = settings.timeStartMin,
                 timeEndMin = settings.timeEndMin,
                 timezone = settings.zone.id,
@@ -50,7 +51,17 @@ class CreateMeet(
                 createdAt = now
             )
         )
-        return CreateMeetResult(MeetView.of(meet, emptyList(), Viewer.ADMIN, now), adminKey)
+        val days = dayRepository.saveAll(
+            settings.days.mapIndexed { index, day ->
+                MeetDay(
+                    meetId = meet.id,
+                    dayId = index + 1,
+                    dayDate = (day as? DayKey.OfDate)?.date,
+                    weekday = (day as? DayKey.OfWeekday)?.dayOfWeek?.value
+                )
+            }
+        )
+        return CreateMeetResult(MeetView.of(meet, MeetDays(days), emptySet(), Viewer.ADMIN, now), adminKey)
     }
 
     /** 지운 모임의 ID도 다시 쓰지 않는다. */

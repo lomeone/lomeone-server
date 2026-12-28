@@ -29,7 +29,6 @@ class MeetResponse(
     id: UUID,
     name: String,
     nameKey: String,
-    availability: String,
     responderTokenHash: ByteArray,
     createdAt: Instant
 ) {
@@ -49,11 +48,6 @@ class MeetResponse(
     /** 중복 판정용 정규화 이름. 소문자화로 길어질 수 있어 여유를 둔다. */
     @Column(length = 60, nullable = false)
     var nameKey: String = nameKey
-        protected set
-
-    /** 절대 키 기준 가능 시간 JSON. */
-    @Column(length = 65535, nullable = false)
-    var availability: String = availability
         protected set
 
     @JdbcTypeCode(SqlTypes.BINARY)

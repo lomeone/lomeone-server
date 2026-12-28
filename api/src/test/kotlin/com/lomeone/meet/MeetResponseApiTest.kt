@@ -203,6 +203,27 @@ class MeetResponseApiTest : FreeSpec({
             rows(id) shouldBe listOf("1:1380-1440:yes")
         }
 
+        // REPEATABLE READ에서는 구간 DELETE가 잠근 빈틈에 서로 INSERT하다 교착했다. H2는 이 잠금이 없다.
+        "서로 다른 모임의 응답을 동시에 고치고 지워도 교착하지 않는다".config(enabled = usesMySql) {
+            val meetings = (0 until 8).map { create() }
+            val responderId = UUID.randomUUID()
+            meetings.forEach { submit(it.id, responderId, put(yes = emptyList<Int>())) }
+            api.jdbc.update("delete from meet_response_times")
+
+            val statuses = concurrently(meetings.size) { index ->
+                val id = meetings[index].id
+                (0 until 50).flatMap { round ->
+                    listOf(
+                        submit(id, responderId, put(yes = listOf(round % 8))).status,
+                        remove(id, responderId) { header("X-Responder-Token", token) }.status,
+                        submit(id, responderId, put(yes = emptyList<Int>())).status
+                    )
+                }
+            }.flatten()
+
+            statuses.filterNot { it == 200 || it == 201 || it == 204 } shouldBe emptyList()
+        }
+
         // 구간이 가장 잘게 쪼개지는 최대 규모: 100명 × 31일 × 하루 24구간 = 74,400행
         "최대 규모에서 저장과 조회가 된다".config(enabled = usesMySql) {
             val dates = (1..31).map { "2027-01-%02d".format(it) }

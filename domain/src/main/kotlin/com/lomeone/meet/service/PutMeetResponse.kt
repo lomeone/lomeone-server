@@ -13,6 +13,7 @@ import com.lomeone.meet.grid.SlotKey
 import com.lomeone.meet.repository.MeetResponseRepository
 import com.lomeone.meet.repository.MeetResponseTimeRepository
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -45,7 +46,9 @@ class PutMeetResponse(
      * 검사 순서는 계약대로다: 404/410 → 403 → 423 → 409 `layout_changed` → 422 → 409 `name_taken` → 409 `meet_full`.
      * 모임 행 락 안에서 검사하므로 이름 유일성과 100명 상한이 동시 요청에도 지켜진다.
      */
-    @MeetTransactional
+    // 구간 행을 범위로 지운다. MySQL 기본 격리(REPEATABLE READ)는 빈틈까지 잠가 다른 모임의 쓰기와 교착한다.
+    // 같은 모임의 쓰기는 모임 행 락이 줄 세우므로 검사는 그대로 안전하다.
+    @MeetTransactional(isolation = Isolation.READ_COMMITTED)
     operator fun invoke(command: PutMeetResponseCommand): PutMeetResponseResult {
         val meet = lookup.findForUpdate(command.meetId)
         val now = clock.instant()

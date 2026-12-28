@@ -67,6 +67,8 @@ class DataSourceConfig {
                 driverClassName = primary.driverClassName
                 connectionTimeout = primary.connectionTimeout
                 maximumPoolSize = primary.maxPoolSize
+                // 배치 INSERT를 한 문장으로 보낸다. 없으면 드라이버가 행마다 왕복한다.
+                addDataSourceProperty("rewriteBatchedStatements", "true")
             }
         )
     }

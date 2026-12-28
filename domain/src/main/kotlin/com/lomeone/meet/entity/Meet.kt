@@ -1,6 +1,8 @@
 package com.lomeone.meet.entity
 
+import jakarta.persistence.AttributeOverride
 import jakarta.persistence.Column
+import jakarta.persistence.Embedded
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
@@ -18,7 +20,6 @@ class Meet(
     id: String,
     title: String,
     mode: MeetMode,
-    candidateDays: String,
     timeStartMin: Int?,
     timeEndMin: Int?,
     timezone: String,
@@ -43,11 +44,6 @@ class Meet(
     var mode: MeetMode = mode
         protected set
 
-    /** 후보 날짜(ISO) 또는 요일 코드의 JSON 배열. 정렬해 저장한다. */
-    @Column(length = 512, nullable = false)
-    var candidateDays: String = candidateDays
-        protected set
-
     var timeStartMin: Int? = timeStartMin
         protected set
 
@@ -66,13 +62,22 @@ class Meet(
     @Column(length = 32, nullable = false, updatable = false)
     val adminKeyHash: ByteArray = adminKeyHash
 
-    /** 확정 내용(절대 키 기준) JSON. 확정 전에는 null. */
-    @Column(length = 2048)
-    var confirmation: String? = null
+    /** 확정한 시간. 확정 전에는 null. */
+    @Embedded
+    @AttributeOverride(name = "date", column = Column(name = "confirmed_date"))
+    @AttributeOverride(name = "weekday", column = Column(name = "confirmed_weekday"))
+    @AttributeOverride(name = "startMin", column = Column(name = "confirmed_start_min"))
+    @AttributeOverride(name = "endMin", column = Column(name = "confirmed_end_min"))
+    var confirmation: ConfirmedTime? = null
         protected set
 
-    @Column(length = 2048)
-    var confirmationPrevious: String? = null
+    /** 확정 시간을 바꾸기 전의 값. */
+    @Embedded
+    @AttributeOverride(name = "date", column = Column(name = "previous_date"))
+    @AttributeOverride(name = "weekday", column = Column(name = "previous_weekday"))
+    @AttributeOverride(name = "startMin", column = Column(name = "previous_start_min"))
+    @AttributeOverride(name = "endMin", column = Column(name = "previous_end_min"))
+    var confirmationPrevious: ConfirmedTime? = null
         protected set
 
     @Column(secondPrecision = 3)
